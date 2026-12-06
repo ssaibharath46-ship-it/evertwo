@@ -23,6 +23,7 @@ export default function App() {
   const [me, setMe] = useState(null);
   const [partner, setPartner] = useState(null);
   const [tab, setTab] = useState("home");
+  const [loaded, setLoaded] = useState(false);
   const [toast, setToast] = useState(null);
   useEffect(() => {
     if (!me?.couple_id) return;
@@ -31,7 +32,7 @@ export default function App() {
   }, [me?.id, me?.couple_id]);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setSession(data.session));
+    supabase.auth.getSession().then(({ data }) => setSession(data.session)).catch(() => setSession(null));
     const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
     return () => sub.subscription.unsubscribe();
   }, []);
@@ -41,12 +42,15 @@ export default function App() {
     const { data } = await supabase.from("profiles").select("*");
     setMe(data?.find((p) => p.id === session.user.id) || null);
     setPartner(data?.find((p) => p.id !== session.user.id) || null);
+    setLoaded(true);
   }, [session]);
+  useEffect(() => { setLoaded(false); }, [session?.user?.id]);
+  useEffect(() => { if (session && loaded && !me) supabase.auth.signOut(); }, [session, loaded, me]);
   useEffect(() => { loadProfiles(); }, [loadProfiles]);
 
   if (session === undefined) return <div className="wrap muted">Loading…</div>;
   if (!session) return <Auth />;
-  if (!me) return <div className="wrap muted">Loading…</div>;
+  if (!me) return <div className="wrap muted">Loading… <button className="ghost" onClick={() => supabase.auth.signOut()}>Back to login</button></div>;
   if (!me.couple_id) return <Pair onDone={loadProfiles} />;
 
   return (
