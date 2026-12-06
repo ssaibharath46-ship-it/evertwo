@@ -116,11 +116,34 @@ export function Snaps({ me, partner }) {
   const load = () => supabase.from("snaps").select("id,couple_id,sender_id,caption,viewed_at,created_at").order("created_at", { ascending: false }).limit(200).then(({ data }) => setList(data || []));
   useEffect(() => { load(); const ch = supabase.channel("snaps").on("postgres_changes", { event: "*", schema: "public", table: "snaps" }, load).subscribe(); return () => supabase.removeChannel(ch); }, []);
   useEffect(() => { if (!show) return; if (show.left <= 0) return close(); const t = setTimeout(() => setShow((s) => s && { ...s, left: s.left - 1 }), 1000); return () => clearTimeout(t); }, [show]);
-  async function send(e) {
-    const f = e.target.files?.[0]; e.target.value = ""; if (!f) return;
+  const vref = useRef(null), streamRef = useRef(null), blobRef = useRef(null);
+  const [cam, setCam] = useState(false), [facing, setFacing] = useState("user"), [shot, setShot] = useState(null);
+  function stopCam() { streamRef.current?.getTracks().forEach((t) => t.stop()); streamRef.current = null; setCam(false); }
+  async function startCam(f = facing) {
+    stopCam(); setErr("");
+    try {
+      const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: f, width: { ideal: 1280 }, height: { ideal: 1280 } }, audio: false });
+      streamRef.current = st; setShot(null); setCam(true);
+      setTimeout(() => { if (vref.current) { vref.current.srcObject = st; vref.current.play().catch(() => {}); } }, 0);
+    } catch { setErr("Camera permission is needed to take a snap. Allow it in your browser’s site settings."); }
+  }
+  useEffect(() => () => stopCam(), []);
+  function capture() {
+    const v = vref.current; if (!v || !v.videoWidth) return;
+    const c = document.createElement("canvas"); c.width = v.videoWidth; c.height = v.videoHeight;
+    const x = c.getContext("2d"); if (facing === "user") { x.translate(c.width, 0); x.scale(-1, 1); }
+    x.drawImage(v, 0, 0);
+    c.toBlob((b) => { blobRef.current = b; setShot(URL.createObjectURL(b)); stopCam(); }, "image/jpeg", 0.85);
+  }
+  function flip() { const f = facing === "user" ? "environment" : "user"; setFacing(f); startCam(f); }
+  async function send() {
+    const b = blobRef.current; if (!b) return;
     setBusy(true); setErr("");
-    try { const path = await uploadMedia(me, "snap", f); const { error } = await supabase.from("snaps").insert({ couple_id: me.couple_id, sender_id: me.id, path, caption: cap || null }); if (error) throw error; setCap(""); }
-    catch (x) { setErr(x.message); }
+    try {
+      const path = await uploadMedia(me, "snap", new File([b], "snap.jpg", { type: "image/jpeg" }));
+      const { error } = await supabase.from("snaps").insert({ couple_id: me.couple_id, sender_id: me.id, path, caption: cap || null });
+      if (error) throw error; setCap(""); setShot(null); blobRef.current = null;
+    } catch (x) { setErr(x.message); }
     setBusy(false); load();
   }
   async function open(s) {
@@ -136,9 +159,13 @@ export function Snaps({ me, partner }) {
   const inbox = list.filter((s) => s.sender_id !== me.id && !s.viewed_at), sent = list.filter((s) => s.sender_id === me.id).slice(0, 8);
   return (
     <>
-      <div className="card"><h2>Snaps 👻 <span className="pill">🔥 {streak} day streak</span></h2><p className="muted">Send a photo that can be opened only once, then it’s gone. Both of you snapping every day builds your streak.</p>
-        <input placeholder="Caption (optional)" value={cap} onChange={(e) => setCap(e.target.value)} />
-        <input type="file" accept="image/*" capture="environment" onChange={send} disabled={busy || !partner} />{busy && <p className="muted">Sending…</p>}{err && <p className="err">{err}</p>}</div>
+      <div className="card"><h2>Snaps 👻 <span className="pill">🔥 {streak} day streak</span></h2><p className="muted">Open the camera, tap the button, done. Your partner can open it once, then it’s gone. Snap every day to build your streak.</p>
+        {!cam && !shot && <button style={{ width: "100%" }} onClick={() => startCam()} disabled={!partner}>📸 Open camera</button>}
+        {cam && <div className="snapstage"><video ref={vref} playsInline muted className={facing === "user" ? "mirror" : ""} />
+          <div className="snapbar"><button className="ghost" onClick={stopCam}>✕</button><button className="shutter" onClick={capture} aria-label="Take snap" /><button className="ghost" onClick={flip}>🔄</button></div></div>}
+        {shot && <><img src={shot} alt="" className="snapprev" /><input placeholder="Add a caption (optional)" value={cap} onChange={(e) => setCap(e.target.value)} />
+          <div className="row"><button className="ghost" onClick={() => { setShot(null); startCam(); }}>Retake</button><button style={{ flex: 1 }} onClick={send} disabled={busy}>{busy ? "Sending…" : "Send snap ➤"}</button></div></>}
+        {err && <p className="err">{err}</p>}</div>
       <h3>From {partner?.name || "your partner"}</h3>
       {inbox.length ? inbox.map((s) => <div className="card row" key={s.id}><span style={{ flex: 1 }}>📸 New snap · <span className="muted">{new Date(s.created_at).toLocaleString()}</span></span><button onClick={() => open(s)}>Open</button></div>) : <p className="muted">No new snaps.</p>}
       <h3>Sent</h3>

@@ -9,6 +9,14 @@ import { Photos, Period, Vault, GlobeView } from "./Extras";
 import { Chat, Music, Games } from "./Deep";
 import { Reels, Stories, Snaps } from "./Social";
 
+function Loader({ label }) {
+  return <div className="loader"><div className="logo pulse">♥</div><div className="bar"><i /></div><p className="muted">{label || "Loading…"}</p></div>;
+}
+function useCount(n) {
+  const [v, setV] = useState(0);
+  useEffect(() => { if (n == null) return; let i = 0; const step = Math.max(1, Math.ceil(n / 40)); const t = setInterval(() => { i += step; if (i >= n) { setV(n); clearInterval(t); } else setV(i); }, 25); return () => clearInterval(t); }, [n]);
+  return v;
+}
 const MAIN = ["home", "chat", "call", "ai", "menu"];
 const TABS = [["daily","Daily Q","❓"],["notes","Notes","💌"],["memories","Memories","📖"],["bucket","Bucket","🪣"],["photos","Photos","📷"],["music","Music","🎵"],["games","Games","🎮"],["map","Live map","📍"],["globe","Globe","🌍"],["calendar","Calendar","📅"],["places","Places","🍽"],["money","Money","💰"],["routine","Routine","✅"],["study","Study","📚"],["surprises","Surprises","🎁"],["fights","Talk it out","🕊"],["period","Period","🌸"],["vault","Vault","🔒"],["myspace","My space","🧘"],["level","Level","⭐"],["search","Search","🔎"],["settings","Settings","⚙️"]];
 const SECTIONS = [
@@ -29,6 +37,7 @@ export default function App() {
   const [tab, setTab] = useState("home");
   const [loaded, setLoaded] = useState(false);
   const [locked, setLocked] = useState(false);
+  const [navOpen, setNavOpen] = useState(false);
   useEffect(() => { applyPrefs(); if (getPref("lock", "")) setLocked(true); }, []);
   const [toast, setToast] = useState(null);
   useEffect(() => {
@@ -59,20 +68,21 @@ export default function App() {
   useEffect(() => { loadProfiles(); }, [loadProfiles]);
 
   if (locked) return <LockScreen onUnlock={() => setLocked(false)} />;
-  if (session === undefined) return <div className="wrap muted">Loading…</div>;
+  if (session === undefined) return <div className="wrap"><Loader /></div>;
   if (!session) return <Auth />;
-  if (!me) return <div className="wrap muted">Loading… <button className="ghost" onClick={() => supabase.auth.signOut()}>Back to login</button></div>;
+  if (!me) return <div className="wrap"><Loader label="Getting your space ready…" /><div style={{ textAlign: "center" }}><button className="ghost" onClick={() => supabase.auth.signOut()}>Back to login</button></div></div>;
   if (!me.couple_id) return <Pair onDone={loadProfiles} />;
 
   return (
-    <div className="wrap">
-      <aside className="side">
-        <div className="brand" style={{ marginBottom: 14 }}><div className="logo">♥</div>Evertwo</div>
+    <div className={"wrap" + (navOpen ? " navopen" : "")}>
+      {navOpen && <div className="sidebg" onClick={() => setNavOpen(false)} />}
+      <aside className={"side" + (navOpen ? " open" : "")}>
+        <div className="brand" style={{ marginBottom: 14 }}><div className="logo">♥</div><span className="brandtxt">Evertwo</span></div>
         {[["Main", [["home", "Home", "🏠"], ["chat", "Chat", "💬"], ["call", "Video call", "📞"], ["ai", "Twin AI", "🤖"]]], ...SECTIONS].map(([t, items]) => (
-          <div key={t}><h3>{t}</h3>{items.map(([k, l, e]) => <button key={k} className={"sidebtn" + (tab === k ? " on" : "")} onClick={() => setTab(k)}>{e} {l}</button>)}</div>
+          <div key={t}><h3>{t}</h3>{items.map(([k, l, e]) => <button key={k} className={"sidebtn" + (tab === k ? " on" : "")} title={l} onClick={() => { setTab(k); if (window.innerWidth < 900) setNavOpen(false); }}><span className="si">{e}</span><span className="sl">{l}</span></button>)}</div>
         ))}
       </aside>
-      <div className="top"><div className="brand"><div className="logo">♥</div>Evertwo</div><button className="ghost" onClick={() => setTab("settings")}>⚙️</button></div>
+      <div className="top"><div className="brand"><button className="ghost menubtn" onClick={() => setNavOpen(!navOpen)} aria-label="Menu">☰</button><div className="logo">♥</div>Evertwo</div><button className="ghost" onClick={() => setTab("settings")}>⚙️</button></div>
       {!partner && <Invite coupleId={me.couple_id} onPaired={loadProfiles} />}
       {tab === "home" && <Home me={me} partner={partner} setTab={setTab} />}
       {tab === "chat" && <Chat me={me} partner={partner} />}
@@ -202,6 +212,7 @@ function Home({ me, partner, setTab }) {
   const [events, setEvents] = useState([]);
   const [hugs, setHugs] = useState(0);
   const [sent, setSent] = useState("");
+  const [burst, setBurst] = useState(null);
   useEffect(() => {
     supabase.from("couples").select("anniversary").eq("id", me.couple_id).single().then(({ data }) => setAnn(data?.anniversary || ""));
     supabase.from("events").select("*").gte("starts_on", new Date().toLocaleDateString("en-CA")).order("starts_on").limit(3).then(({ data }) => setEvents(data || []));
@@ -215,18 +226,21 @@ function Home({ me, partner, setTab }) {
   async function setMood(mood) { await supabase.from("moods").upsert({ user_id: me.id, couple_id: me.couple_id, mood, updated_at: new Date().toISOString() }); }
   async function send(kind) {
     const { error } = await supabase.from("signals").insert({ couple_id: me.couple_id, sender_id: me.id, kind });
-    setSent(error ? error.message : "Sent ❤️"); setTimeout(() => setSent(""), 2000);
+    setSent(error ? error.message : "Sent ❤️"); if (!error) { setBurst(kind === "hug" ? "🤗" : kind === "touch" ? "❤️" : "🥺"); setTimeout(() => setBurst(null), 1200); } setTimeout(() => setSent(""), 2000);
     if (!error && kind === "hug") setHugs((h) => h + 1);
   }
   const days = ann ? Math.floor((Date.now() - new Date(ann + "T00:00:00").getTime()) / 864e5) : null;
   let next = null;
   if (ann) { const a = new Date(ann + "T00:00:00"), n = new Date(); n.setHours(0, 0, 0, 0); let t = new Date(n.getFullYear(), a.getMonth(), a.getDate()); if (t < n) t = new Date(n.getFullYear() + 1, a.getMonth(), a.getDate()); next = Math.round((t - n) / 864e5); }
+  const shown = useCount(days !== null && days >= 0 ? days : null);
   const hour = new Date().getHours(), greet = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   const quote = QUOTES[Math.floor(Date.now() / 864e5) % QUOTES.length];
   const ini = (n) => (n || "?").trim().charAt(0).toUpperCase();
   return (
-    <>
+    <div className="home">
       <div className="card hero">
+        <div className="floaty">{[8, 22, 36, 52, 66, 80, 92].map((l, i) => <span key={i} className="fh" style={{ left: l + "%", animationDelay: i * 0.9 + "s", fontSize: 12 + (i % 3) * 6 }}>♥</span>)}</div>
+        {burst && <div className="burst">{burst}</div>}
         <div className="pair">
           <div><div className="avatar">{ini(me.name)}</div><div className="muted">{me.name}</div><div style={{ fontSize: 24 }}>{moods[me.id] || "·"}</div></div>
           <div className="heart">❤️</div>
@@ -236,7 +250,7 @@ function Home({ me, partner, setTab }) {
         <p className="muted" style={{ marginTop: 14 }}>{greet}, {me.name} 👋</p>
         <h1 className="display" style={{ fontSize: 30 }}>Love grows stronger with every <em>heartbeat</em>.</h1>
         <div className="quote">{quote}</div>
-        {days !== null && days >= 0 && <p>💕 {days} days together{next !== null && (next === 0 ? " · happy anniversary! 🎉" : ` · anniversary in ${next} days`)}</p>}
+        {days !== null && days >= 0 && <p>💕 {shown} days together{next !== null && (next === 0 ? " · happy anniversary! 🎉" : ` · anniversary in ${next} days`)}</p>}
       </div>
       <div className="card">
         <h2>Send some love 💕</h2>
@@ -253,8 +267,7 @@ function Home({ me, partner, setTab }) {
         {events.length ? events.map((e) => <p key={e.id}>📅 <b>{e.title}</b> <span className="muted">· {e.starts_on}</span></p>) : <p className="muted">Nothing planned yet — add a date night!</p>}
       </div>
       <div className="card"><p className="muted">Our anniversary</p><input type="date" value={ann || ""} onChange={(e) => saveAnn(e.target.value)} /></div>
-      {SECTIONS.map(([t, items]) => <div key={t}><h3>{t}</h3><div className="grid">{items.map(([k, l, e]) => <button key={k} onClick={() => setTab(k)}><span>{e}</span>{l}</button>)}</div></div>)}
-    </>
+    </div>
   );
 }
 
