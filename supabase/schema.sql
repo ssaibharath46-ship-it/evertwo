@@ -89,3 +89,5 @@ alter publication supabase_realtime add table locations;
 -- Batch 7 (already applied; migration "evertwo_batch7_deepen_chat_music_games"):
 -- messages: reply_to, reactions, read_at, edited_at, image_path + react_message()/mark_read();
 -- songs: dedication, favorite; now_playing; rps; this_or_that + has_tot().
+
+-- Batch 8 (already applied; migration "evertwo_signals"): table signals (hug/touch/miss) + RLS + realtime.

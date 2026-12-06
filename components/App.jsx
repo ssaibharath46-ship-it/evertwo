@@ -9,6 +9,13 @@ import { Chat, Music, Games } from "./Deep";
 
 const MAIN = ["home", "chat", "call", "ai", "menu"];
 const TABS = [["daily","Daily Q","❓"],["notes","Notes","💌"],["memories","Memories","📖"],["bucket","Bucket","🪣"],["photos","Photos","📷"],["music","Music","🎵"],["games","Games","🎮"],["map","Live map","📍"],["globe","Globe","🌍"],["calendar","Calendar","📅"],["places","Places","🍽"],["money","Money","💰"],["routine","Routine","✅"],["study","Study","📚"],["surprises","Surprises","🎁"],["fights","Talk it out","🕊"],["period","Period","🌸"],["vault","Vault","🔒"],["myspace","My space","🧘"],["level","Level","⭐"],["search","Search","🔎"],["settings","Settings","⚙️"]];
+const SECTIONS = [
+  ["Us", [["level","Level","🏆"],["daily","Daily Q","❓"],["notes","Love notes","💌"],["fights","Talk it out","🕊"]]],
+  ["Memories", [["memories","Memories","📖"],["photos","Photos","📷"],["globe","Globe","🌍"],["places","Places","🍽"]]],
+  ["Plans", [["calendar","Calendar","📅"],["bucket","Bucket list","🌟"],["routine","Routine","✅"],["surprises","Surprises","🎁"],["money","Money","💰"],["map","Live map","📍"]]],
+  ["Together", [["music","Music","🎵"],["games","Games","🎮"],["study","Study","📚"]]],
+  ["My space", [["myspace","My space","🧘"],["period","Period","🌸"],["vault","Vault","🔒"],["search","Search","🔎"],["settings","Settings","⚙️"]]],
+];
 const MOODS = ["😍", "😊", "😌", "😴", "😢", "😡"];
 
 export default function App() {
@@ -16,6 +23,12 @@ export default function App() {
   const [me, setMe] = useState(null);
   const [partner, setPartner] = useState(null);
   const [tab, setTab] = useState("home");
+  const [toast, setToast] = useState(null);
+  useEffect(() => {
+    if (!me?.couple_id) return;
+    const ch = supabase.channel("signals").on("postgres_changes", { event: "INSERT", schema: "public", table: "signals" }, (p) => { if (p.new.sender_id !== me.id) setToast(p.new.kind); }).subscribe();
+    return () => supabase.removeChannel(ch);
+  }, [me?.id, me?.couple_id]);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
@@ -38,12 +51,9 @@ export default function App() {
 
   return (
     <div className="wrap">
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <h1>Evertwo</h1>
-        <button className="ghost" onClick={() => supabase.auth.signOut()}>Sign out</button>
-      </div>
+      <div className="top"><div className="brand"><div className="logo">♥</div>Evertwo</div><button className="ghost" onClick={() => setTab("settings")}>⚙️</button></div>
       {!partner && <Invite coupleId={me.couple_id} onPaired={loadProfiles} />}
-      {tab === "home" && <Home me={me} partner={partner} />}
+      {tab === "home" && <Home me={me} partner={partner} setTab={setTab} />}
       {tab === "chat" && <Chat me={me} partner={partner} />}
       {tab === "places" && <Places me={me} />}
       {tab === "search" && <Search />}
@@ -53,7 +63,7 @@ export default function App() {
       {tab === "fights" && <Fights me={me} />}
       {tab === "surprises" && <Surprises me={me} />}
       {tab === "routine" && <Routine me={me} partner={partner} />}
-      {tab === "menu" && <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>{TABS.map(([k, l, e]) => <button key={k} className="ghost" style={{ borderRadius: 18, padding: "16px 4px" }} onClick={() => setTab(k)}>{e}<br />{l}</button>)}</div>}
+      {tab === "menu" && SECTIONS.map(([t, items]) => <div key={t}><h3>{t}</h3><div className="grid">{items.map(([k, l, e]) => <button key={k} onClick={() => setTab(k)}><span>{e}</span>{l}</button>)}</div></div>)}
       {!MAIN.includes(tab) && tab !== "menu" && <button className="ghost" style={{ marginBottom: 10 }} onClick={() => setTab("menu")}>← All features</button>}
       {tab === "calendar" && <Calendar me={me} />}
       {tab === "money" && <Money me={me} partner={partner} />}
@@ -72,10 +82,11 @@ export default function App() {
       {tab === "memories" && <Memories me={me} />}
       {tab === "bucket" && <Bucket me={me} />}
       <nav>
-        {[["home", "Home"], ["chat", "Chat"], ["call", "Call"], ["ai", "AI"], ["menu", "☰ More"]].map(([k, l]) => (
-          <button key={k} className={tab === k || (k === "menu" && !MAIN.includes(tab)) ? "on" : ""} onClick={() => setTab(k)}>{l}</button>
+        {[["home", "🏠", "Home"], ["chat", "💬", "Chat"], ["call", "📞", "Call"], ["ai", "🤖", "Twin"], ["menu", "☰", "More"]].map(([k, i, l]) => (
+          <button key={k} className={tab === k || (k === "menu" && !MAIN.includes(tab)) ? "on" : ""} onClick={() => setTab(k)}><span>{i}</span>{l}</button>
         ))}
       </nav>
+      {toast && <div className="toast" onClick={() => setToast(null)}><div><div className="big">{TOAST[toast][0]}</div><h2>{TOAST[toast][1]}</h2><button>Close</button></div></div>}
     </div>
   );
 }
@@ -152,48 +163,64 @@ function Invite({ coupleId, onPaired }) {
   );
 }
 
-function Home({ me, partner }) {
+const QUOTES = ["Distance means so little when someone means everything.", "Every love story is beautiful, but ours is my favourite.", "Wherever you are, my heart is with you.", "You are my today and all of my tomorrows.", "Together is my favourite place to be.", "Two hearts, one story, endless chapters.", "In a sea of people, my eyes will always search for you."];
+const TOAST = { hug: ["🤗", "A hug is waiting for you"], touch: ["💞", "Your partner is thinking of you"], miss: ["💓", "Someone misses you"] };
+function Home({ me, partner, setTab }) {
   const [moods, setMoods] = useState({});
   const [ann, setAnn] = useState(null);
+  const [events, setEvents] = useState([]);
+  const [hugs, setHugs] = useState(0);
+  const [sent, setSent] = useState("");
   useEffect(() => {
     supabase.from("couples").select("anniversary").eq("id", me.couple_id).single().then(({ data }) => setAnn(data?.anniversary || ""));
-  }, [me.couple_id]);
-  async function saveAnn(v) {
-    setAnn(v);
-    await supabase.from("couples").update({ anniversary: v || null }).eq("id", me.couple_id);
-  }
-  const days = ann ? Math.floor((Date.now() - new Date(ann + "T00:00:00").getTime()) / 864e5) : null;
-  let next = null;
-  if (ann) {
-    const a = new Date(ann + "T00:00:00"), n = new Date(); n.setHours(0, 0, 0, 0);
-    let t = new Date(n.getFullYear(), a.getMonth(), a.getDate());
-    if (t < n) t = new Date(n.getFullYear() + 1, a.getMonth(), a.getDate());
-    next = Math.round((t - n) / 864e5);
-  }
-  useEffect(() => {
+    supabase.from("events").select("*").gte("starts_on", new Date().toLocaleDateString("en-CA")).order("starts_on").limit(3).then(({ data }) => setEvents(data || []));
+    supabase.from("signals").select("id", { count: "exact", head: true }).eq("kind", "hug").then((r) => setHugs(r.count || 0));
     const load = () => supabase.from("moods").select("*").then(({ data }) => setMoods(Object.fromEntries((data || []).map((m) => [m.user_id, m.mood]))));
     load();
     const ch = supabase.channel("moods").on("postgres_changes", { event: "*", schema: "public", table: "moods" }, load).subscribe();
     return () => supabase.removeChannel(ch);
-  }, []);
-  async function setMood(mood) {
-    await supabase.from("moods").upsert({ user_id: me.id, couple_id: me.couple_id, mood, updated_at: new Date().toISOString() });
+  }, [me.couple_id]);
+  async function saveAnn(v) { setAnn(v); await supabase.from("couples").update({ anniversary: v || null }).eq("id", me.couple_id); }
+  async function setMood(mood) { await supabase.from("moods").upsert({ user_id: me.id, couple_id: me.couple_id, mood, updated_at: new Date().toISOString() }); }
+  async function send(kind) {
+    const { error } = await supabase.from("signals").insert({ couple_id: me.couple_id, sender_id: me.id, kind });
+    setSent(error ? error.message : "Sent ❤️"); setTimeout(() => setSent(""), 2000);
+    if (!error && kind === "hug") setHugs((h) => h + 1);
   }
+  const days = ann ? Math.floor((Date.now() - new Date(ann + "T00:00:00").getTime()) / 864e5) : null;
+  let next = null;
+  if (ann) { const a = new Date(ann + "T00:00:00"), n = new Date(); n.setHours(0, 0, 0, 0); let t = new Date(n.getFullYear(), a.getMonth(), a.getDate()); if (t < n) t = new Date(n.getFullYear() + 1, a.getMonth(), a.getDate()); next = Math.round((t - n) / 864e5); }
+  const hour = new Date().getHours(), greet = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const quote = QUOTES[Math.floor(Date.now() / 864e5) % QUOTES.length];
+  const ini = (n) => (n || "?").trim().charAt(0).toUpperCase();
   return (
     <>
-      <div className="card">
-        <p className="muted">Hello, {me.name} ♥ {partner ? partner.name : "waiting for your partner"}</p>
-        <div className="row" style={{ justifyContent: "space-around" }}>
-          <div>You<h2>{moods[me.id] || "–"}</h2></div>
-          <div>{partner?.name || "Partner"}<h2>{(partner && moods[partner.id]) || "–"}</h2></div>
+      <div className="card hero">
+        <div className="pair">
+          <div><div className="avatar">{ini(me.name)}</div><div className="muted">{me.name}</div><div style={{ fontSize: 24 }}>{moods[me.id] || "·"}</div></div>
+          <div className="heart">❤️</div>
+          <div><div className="avatar b">{ini(partner?.name)}</div><div className="muted">{partner?.name || "Partner"}</div><div style={{ fontSize: 24 }}>{(partner && moods[partner.id]) || "·"}</div></div>
         </div>
+        <span className="pill">{partner ? "● Synced" : "○ Waiting for partner"}</span>
+        <p className="muted" style={{ marginTop: 14 }}>{greet}, {me.name} 👋</p>
+        <div className="quote">{quote}</div>
+        {days !== null && days >= 0 && <p>💕 {days} days together{next !== null && (next === 0 ? " · happy anniversary! 🎉" : ` · anniversary in ${next} days`)}</p>}
       </div>
       <div className="card">
-        <p className="muted">Our anniversary</p>
-        <input type="date" value={ann || ""} onChange={(e) => saveAnn(e.target.value)} />
-        {days !== null && days >= 0 && <p>♥ {days} days together{next !== null && (next === 0 ? " — happy anniversary! 🎉" : ` · next anniversary in ${next} days`)}</p>}
+        <h2>Send some love 💕</h2>
+        <div className="love">
+          <button disabled={!partner} onClick={() => send("hug")}><span>🤗</span>Hug</button>
+          <button disabled={!partner} onClick={() => send("touch")}><span>❤️</span>Touch</button>
+          <button disabled={!partner} onClick={() => send("miss")}><span>🥺</span>Miss you</button>
+        </div>
+        <p className="muted">{sent || `Total hugs shared: ${hugs}`}</p>
       </div>
-      <div className="card"><p>How are you feeling?</p><div className="moods row">{MOODS.map((m) => <button key={m} onClick={() => setMood(m)}>{m}</button>)}</div></div>
+      <div className="card"><p className="muted">How are you feeling?</p><div className="moods row">{MOODS.map((m) => <button key={m} onClick={() => setMood(m)}>{m}</button>)}</div></div>
+      <div className="card">
+        <div className="row" style={{ justifyContent: "space-between" }}><h2>Coming up</h2><button className="ghost" onClick={() => setTab("calendar")}>Calendar ›</button></div>
+        {events.length ? events.map((e) => <p key={e.id}>📅 <b>{e.title}</b> <span className="muted">· {e.starts_on}</span></p>) : <p className="muted">Nothing planned yet — add a date night!</p>}
+      </div>
+      <div className="card"><p className="muted">Our anniversary</p><input type="date" value={ann || ""} onChange={(e) => saveAnn(e.target.value)} /></div>
     </>
   );
 }
