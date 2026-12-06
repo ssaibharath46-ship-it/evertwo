@@ -1,0 +1,19 @@
+{
+  "name": "evertwo",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.45.0",
+    "livekit-client": "^2.26.1",
+    "livekit-server-sdk": "^2.20.1",
+    "maplibre-gl": "^5.24.1",
+    "next": "14.2.15",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  }
+}
