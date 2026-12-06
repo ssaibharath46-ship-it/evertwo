@@ -1,0 +1,128 @@
+"use client";
+import { useEffect, useState } from "react";
+import { supabase } from "../lib/supabase";
+
+export const getPref = (k, d) => { try { const v = JSON.parse(localStorage.getItem("ev_" + k)); return v ?? d; } catch { return d; } };
+export const setPref = (k, v) => { try { localStorage.setItem("ev_" + k, JSON.stringify(v)); } catch {} applyPrefs(); };
+export function applyPrefs() {
+  const r = document.documentElement, a = getPref("accent", ["#D81B8F", "#8A0E5F"]);
+  r.style.setProperty("--accent", a[0]); r.style.setProperty("--accent2", a[1]);
+  r.style.fontSize = getPref("fs", 16) + "px";
+  r.classList.toggle("nomotion", !!getPref("nomotion", false));
+  const wall = { glow: "", plain: "rgba(0,0,0,.2)", hearts: "radial-gradient(circle at 20% 20%,rgba(216,27,143,.2) 0 2px,transparent 3px) 0 0/34px 34px, rgba(0,0,0,.22)" }[getPref("wall", "glow")];
+  wall ? r.style.setProperty("--wall", wall) : r.style.removeProperty("--wall");
+}
+const sha = async (pin) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pin + "evertwo")))).map((b) => b.toString(16).padStart(2, "0")).join("");
+
+export function LockScreen({ onUnlock }) {
+  const [pin, setPin] = useState(""), [err, setErr] = useState("");
+  async function go(e) { e.preventDefault(); if ((await sha(pin)) === getPref("lock", "")) onUnlock(); else { setErr("Wrong PIN"); setPin(""); } }
+  return (
+    <div className="wrap" style={{ paddingTop: 90, textAlign: "center" }}>
+      <div className="logo" style={{ width: 64, height: 64, fontSize: 30, margin: "0 auto 14px" }}>🔒</div>
+      <h1>Evertwo is locked</h1>
+      <form className="card" onSubmit={go}><input type="password" inputMode="numeric" placeholder="Enter PIN" value={pin} onChange={(e) => setPin(e.target.value)} autoFocus />
+        {err && <p className="err">{err}</p>}<button style={{ width: "100%" }}>Unlock</button></form>
+    </div>
+  );
+}
+
+const ACCENTS = [["#D81B8F", "#8A0E5F", "Rose"], ["#8B5CF6", "#5B21B6", "Violet"], ["#3B82F6", "#1D4ED8", "Ocean"], ["#10B981", "#047857", "Mint"], ["#F59E0B", "#B45309", "Amber"]];
+const FAQ = [["How do I connect with my partner?", "One of you taps “Create our space” and shares the invite code. The other chooses “Enter your partner’s code”."], ["Who can see my data?", "Only the two of you. Everything is protected by database rules. Vault notes are encrypted on your device with your PIN."], ["What is the difference between Delete for me and for everyone?", "Delete for me hides it only on your side. Delete for everyone replaces it with “This message was deleted” for both."], ["Why can’t I get a call or location?", "Allow camera, microphone and location in your browser’s site settings, and use HTTPS."], ["I forgot my Vault PIN.", "It cannot be recovered. That is what keeps your notes private even from us."], ["Do you send push notifications?", "Alerts show while Evertwo is open in a browser tab. Background push is not set up yet."]];
+
+function Row({ icon, title, sub, val, onClick, danger }) {
+  return (
+    <button className={"srow" + (danger ? " danger-t" : "")} onClick={onClick}>
+      <span className="sico">{icon}</span><span className="stxt"><b>{title}</b><small>{sub}</small></span>{val && <span className="sval">{val}</span>}<span className="chev">›</span>
+    </button>
+  );
+}
+const Toggle = ({ on, onChange, label, hint }) => (
+  <label className="srow" style={{ cursor: "pointer" }}><span className="stxt"><b>{label}</b>{hint && <small>{hint}</small>}</span>
+    <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} style={{ width: 22, height: 22 }} /></label>
+);
+
+export function Settings({ me, partner, onChange }) {
+  const [page, setPage] = useState(null), [q, setQ] = useState(""), [email, setEmail] = useState(""), [couple, setCouple] = useState(null);
+  const [, bump] = useState(0), re = () => bump((x) => x + 1);
+  useEffect(() => { supabase.auth.getUser().then(({ data }) => setEmail(data.user?.email || "")); supabase.from("couples").select("*").eq("id", me.couple_id).single().then(({ data }) => setCouple(data)); }, []);
+  const initial = (n) => (n || "?").charAt(0).toUpperCase();
+  const groups = [
+    ["Account", [["profile", "👤", "Profile", "Names, photo and important dates"], ["partner", "💞", "Partner Connection", "Link, requests and removal", partner ? "Connected" : "Not connected"]]],
+    ["Data", [["storage", "🗄", "Storage & Data", "Your data, backup and export"], ["logout", "↪", "Log Out", "Your cloud data stays safe"]]],
+    ["Preferences", [["notif", "🔔", "Notifications", "Alerts and quiet hours", getPref("notif", false) ? "On" : "Off"], ["look", "🎨", "Appearance", "Theme, colour and text size", "Dark"], ["chat", "💬", "Chat & Media", "Wallpaper, photos and voice"], ["ai", "✨", "Twin AI", "Couple assistant preferences"]]],
+    ["Security", [["privacy", "🛡", "Privacy & Security", "App lock, password and sessions"]]],
+    ["Support", [["help", "🛟", "Customer Care & Help", "FAQs and contact"]]],
+    ["About", [["info", "ℹ️", "App Info", "Version and privacy"]]],
+  ];
+  const match = (r) => !q.trim() || (r[2] + r[3]).toLowerCase().includes(q.toLowerCase());
+  const open = (k) => (k === "logout" ? window.confirm("Log out of Evertwo?") && supabase.auth.signOut() : setPage(k));
+  if (page) return <Sub k={page} back={() => setPage(null)} {...{ me, partner, onChange, email, couple, re }} />;
+  return (
+    <>
+      <div className="card sethead" onClick={() => setPage("profile")}>
+        <div className="pair2"><div className="avatar">{initial(me.name)}</div><div className="avatar b" style={{ marginLeft: -16 }}>{initial(partner?.name)}</div></div>
+        <div style={{ flex: 1 }}><b style={{ fontSize: 18 }}>{me.name} &amp; {partner?.name || "Partner"}</b><div className="muted">{couple?.anniversary ? "Together since " + couple.anniversary : "Add your anniversary"}</div></div><span className="chev">›</span>
+      </div>
+      <input className="ssearch" placeholder="🔍  Search settings" value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="scols">{groups.map(([t, rows]) => { const r = rows.filter(match); return r.length > 0 && <div key={t} className="sgroup"><h3>{t}</h3><div className="slist">{r.map(([k, i, ti, su, v]) => <Row key={k} icon={i} title={ti} sub={su} val={v} danger={k === "logout"} onClick={() => open(k)} />)}</div></div>; })}</div>
+    </>
+  );
+}
+
+function Sub({ k, back, me, partner, onChange, email, couple, re }) {
+  const [msg, setMsg] = useState(""), [name, setName] = useState(me.name), [pw, setPw] = useState(""), [pin, setPin] = useState(""), [ann, setAnn] = useState(couple?.anniversary || ""), [faq, setFaq] = useState(null), [stats, setStats] = useState(null);
+  const titles = { profile: "Profile", partner: "Partner Connection", notif: "Notifications", look: "Appearance", chat: "Chat & Media", ai: "Twin AI", privacy: "Privacy & Security", storage: "Storage & Data", help: "Customer Care & Help", info: "App Info" };
+  useEffect(() => {
+    if (k !== "storage") return;
+    const T = ["messages", "photos", "memories", "love_notes", "reels", "stories", "events", "expenses", "songs", "journal"];
+    Promise.all(T.map((t) => supabase.from(t).select("id", { count: "exact", head: true }).then((r) => [t, r.count || 0]))).then((a) => setStats(a));
+  }, [k]);
+  async function exportData() {
+    const out = {};
+    for (const t of ["messages", "memories", "love_notes", "bucket_items", "events", "expenses", "journal", "wish_places", "answers"]) { const { data } = await supabase.from(t).select("*"); out[t] = data || []; }
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: "application/json" })); a.download = "evertwo-data.json"; a.click();
+  }
+  async function leave() { if (!window.confirm("Leave this couple? You will lose access to everything shared here.")) return; const { error } = await supabase.rpc("leave_couple"); error ? setMsg(error.message) : onChange(); }
+  const ok = (e) => setMsg(e ? e.message : "Saved ✓");
+  return (
+    <>
+      <div className="pagehead"><button className="ghost" onClick={back}>‹</button><h2>{titles[k]}</h2></div>
+      {k === "profile" && <div className="card">
+        <p className="muted">{email}</p><input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} />
+        <button onClick={async () => { const { error } = await supabase.from("profiles").update({ name: name.trim() }).eq("id", me.id); ok(error); onChange(); }}>Save name</button>
+        <p className="muted" style={{ marginTop: 14 }}>Anniversary</p><input type="date" value={ann} onChange={(e) => setAnn(e.target.value)} />
+        <button onClick={async () => { const { error } = await supabase.from("couples").update({ anniversary: ann || null }).eq("id", me.couple_id); ok(error); }}>Save date</button></div>}
+      {k === "partner" && <div className="card"><p>{partner ? <>Connected with <b>{partner.name}</b> ❤️</> : "Your partner hasn’t joined yet."}</p>
+        <p className="muted">Invite code</p><h2>{couple?.invite_code}</h2><button className="ghost" onClick={() => navigator.clipboard?.writeText(couple?.invite_code || "")}>Copy code</button>
+        <hr style={{ borderColor: "var(--line)", margin: "16px 0" }} /><button className="danger" onClick={leave}>Leave couple</button></div>}
+      {k === "notif" && <div className="card">
+        <Toggle label="Alerts for hugs, messages and snaps" hint="Shown while Evertwo is open in a browser tab" on={getPref("notif", false)} onChange={async (v) => { if (v && "Notification" in window && Notification.permission !== "granted") await Notification.requestPermission(); setPref("notif", v); re(); setMsg("Notification permission: " + (typeof Notification !== "undefined" ? Notification.permission : "unsupported")); }} />
+        <p className="muted">Quiet hours (no alerts)</p><div className="row"><input type="time" value={getPref("qs", "22:00")} onChange={(e) => { setPref("qs", e.target.value); re(); }} /><input type="time" value={getPref("qe", "07:00")} onChange={(e) => { setPref("qe", e.target.value); re(); }} /></div>
+        <p className="muted">Background push (when the app is closed) is not set up yet.</p></div>}
+      {k === "look" && <div className="card"><p className="muted">Accent colour</p>
+        <div className="row" style={{ flexWrap: "wrap" }}>{ACCENTS.map(([a, b, n]) => <button key={n} className="ghost" style={{ borderColor: getPref("accent", ["#D81B8F"])[0] === a ? "#fff" : undefined }} onClick={() => { setPref("accent", [a, b]); re(); }}><span style={{ display: "inline-block", width: 14, height: 14, borderRadius: 7, background: a, marginRight: 6, verticalAlign: "middle" }} />{n}</button>)}</div>
+        <p className="muted" style={{ marginTop: 14 }}>Text size ({getPref("fs", 16)}px)</p><input type="range" min="14" max="20" value={getPref("fs", 16)} onChange={(e) => { setPref("fs", +e.target.value); re(); }} />
+        <Toggle label="Reduce motion" hint="Turns off heartbeat and button animations" on={getPref("nomotion", false)} onChange={(v) => { setPref("nomotion", v); re(); }} /></div>}
+      {k === "chat" && <div className="card"><p className="muted">Chat wallpaper</p>
+        <div className="row">{[["glow", "Glow"], ["plain", "Plain"], ["hearts", "Hearts"]].map(([v, l]) => <button key={v} className={getPref("wall", "glow") === v ? "" : "ghost"} onClick={() => { setPref("wall", v); re(); }}>{l}</button>)}</div>
+        <p className="muted" style={{ marginTop: 14 }}>Photos up to 5 MB in chat. Reels, stories, snaps and voice up to 50 MB. Snaps can be opened only once.</p></div>}
+      {k === "ai" && <div className="card"><p className="muted">Tone</p>
+        <div className="row" style={{ flexWrap: "wrap" }}>{["romantic", "playful", "calm", "practical"].map((v) => <button key={v} className={getPref("aitone", "romantic") === v ? "" : "ghost"} onClick={() => { setPref("aitone", v); re(); }}>{v}</button>)}</div>
+        <p className="muted" style={{ marginTop: 14 }}>Reply length</p>
+        <div className="row">{["short", "normal", "detailed"].map((v) => <button key={v} className={getPref("ailen", "normal") === v ? "" : "ghost"} onClick={() => { setPref("ailen", v); re(); }}>{v}</button>)}</div></div>}
+      {k === "privacy" && <><div className="card"><h2>App lock</h2><p className="muted">Ask for a PIN every time Evertwo opens on this device.</p>
+        {getPref("lock", "") ? <button className="ghost" onClick={() => { setPref("lock", ""); re(); setMsg("App lock removed"); }}>Remove app lock</button> : <><input type="password" inputMode="numeric" placeholder="New PIN (4+ digits)" value={pin} onChange={(e) => setPin(e.target.value)} />
+          <button onClick={async () => { if (pin.length < 4) return setMsg("Use at least 4 digits"); setPref("lock", await sha(pin)); setPin(""); re(); setMsg("App lock on ✓"); }}>Turn on</button></>}</div>
+        <div className="card"><h2>Password</h2><input type="password" minLength={6} placeholder="New password" value={pw} onChange={(e) => setPw(e.target.value)} />
+          <button onClick={async () => { const { error } = await supabase.auth.updateUser({ password: pw }); ok(error); setPw(""); }}>Change password</button></div>
+        <div className="card"><h2>Sessions</h2><button className="ghost" onClick={() => supabase.auth.signOut({ scope: "global" })}>Sign out of all devices</button></div></>}
+      {k === "storage" && <><div className="card"><h2>What’s stored</h2>{stats ? stats.map(([t, n]) => <p key={t} className="row" style={{ justifyContent: "space-between" }}><span>{t.replace("_", " ")}</span><b>{n}</b></p>) : <p className="muted">Counting…</p>}</div>
+        <div className="card"><h2>Backup</h2><p className="muted">Download your text data (chat, memories, notes, plans, money, journal) as a file.</p><button onClick={exportData}>Download my data</button></div></>}
+      {k === "help" && <><div className="card">{FAQ.map(([qq, a], i) => <div key={i} style={{ padding: "8px 0", borderBottom: "1px solid var(--line)" }}><b style={{ cursor: "pointer" }} onClick={() => setFaq(faq === i ? null : i)}>{faq === i ? "▾" : "▸"} {qq}</b>{faq === i && <p className="muted">{a}</p>}</div>)}</div>
+        <div className="card"><h2>Contact</h2><p className="muted">Questions or problems? Email the app owner and include a screenshot.</p><a href={"mailto:" + email}><button className="ghost">✉️ Write to support</button></a></div></>}
+      {k === "info" && <div className="card"><h2>Evertwo</h2><p>Version 1.0</p><p className="muted">A private space for two. Built with Next.js, Supabase, LiveKit, MapTiler and OpenAI. Your data is visible only to you and your partner; Vault notes are encrypted on your device.</p></div>}
+      {msg && <p className="muted">{msg}</p>}
+    </>
+  );
+}

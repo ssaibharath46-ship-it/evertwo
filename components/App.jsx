@@ -3,7 +3,8 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { supabase } from "../lib/supabase";
 import { Places, Search, Level, MySpace, Study, Fights, Surprises, Routine } from "./Rest";
-import { Calendar, Money, Settings } from "./More";
+import { Calendar, Money } from "./More";
+import { Settings, LockScreen, applyPrefs, getPref } from "./SettingsHub";
 import { Photos, Period, Vault, GlobeView } from "./Extras";
 import { Chat, Music, Games } from "./Deep";
 import { Reels, Stories, Snaps } from "./Social";
@@ -27,10 +28,16 @@ export default function App() {
   const [partner, setPartner] = useState(null);
   const [tab, setTab] = useState("home");
   const [loaded, setLoaded] = useState(false);
+  const [locked, setLocked] = useState(false);
+  useEffect(() => { applyPrefs(); if (getPref("lock", "")) setLocked(true); }, []);
   const [toast, setToast] = useState(null);
   useEffect(() => {
     if (!me?.couple_id) return;
-    const ch = supabase.channel("signals").on("postgres_changes", { event: "INSERT", schema: "public", table: "signals" }, (p) => { if (p.new.sender_id !== me.id) setToast(p.new.kind); }).subscribe();
+    const ch = supabase.channel("signals").on("postgres_changes", { event: "INSERT", schema: "public", table: "signals" }, (p) => {
+      if (p.new.sender_id === me.id) return;
+      setToast(p.new.kind);
+      if (getPref("notif", false) && typeof Notification !== "undefined" && Notification.permission === "granted" && document.hidden) new Notification(TOAST[p.new.kind][1]);
+    }).subscribe();
     return () => supabase.removeChannel(ch);
   }, [me?.id, me?.couple_id]);
 
@@ -51,6 +58,7 @@ export default function App() {
   useEffect(() => { if (session && loaded && !me) supabase.auth.signOut(); }, [session, loaded, me]);
   useEffect(() => { loadProfiles(); }, [loadProfiles]);
 
+  if (locked) return <LockScreen onUnlock={() => setLocked(false)} />;
   if (session === undefined) return <div className="wrap muted">Loading…</div>;
   if (!session) return <Auth />;
   if (!me) return <div className="wrap muted">Loading… <button className="ghost" onClick={() => supabase.auth.signOut()}>Back to login</button></div>;
@@ -126,8 +134,8 @@ function Auth() {
     <div className="wrap" style={{ paddingTop: 40 }}>
       <div style={{ textAlign: "center", marginBottom: 22 }}>
         <div className="logo" style={{ width: 72, height: 72, borderRadius: 22, fontSize: 34, margin: "0 auto 14px" }}>♥</div>
-        <h1 style={{ fontSize: 40, marginBottom: 4 }}>Evertwo</h1>
-        <p className="muted">A private space built for two</p>
+        <h1 className="display">Your love, <em>everything</em> together.</h1>
+        <p className="muted">Chat, share memories, plan meet-ups, play games — one private space built just for two.</p>
         <div className="chips"><span className="pill">💬 Chat</span><span className="pill">📍 Live map</span><span className="pill">📞 Calls</span><span className="pill">📖 Memories</span><span className="pill">🎮 Games</span></div>
       </div>
       <div className="row" style={{ marginBottom: 12 }}>
@@ -226,6 +234,7 @@ function Home({ me, partner, setTab }) {
         </div>
         <span className="pill">{partner ? "● Synced" : "○ Waiting for partner"}</span>
         <p className="muted" style={{ marginTop: 14 }}>{greet}, {me.name} 👋</p>
+        <h1 className="display" style={{ fontSize: 30 }}>Love grows stronger with every <em>heartbeat</em>.</h1>
         <div className="quote">{quote}</div>
         {days !== null && days >= 0 && <p>💕 {days} days together{next !== null && (next === 0 ? " · happy anniversary! 🎉" : ` · anniversary in ${next} days`)}</p>}
       </div>
@@ -564,7 +573,7 @@ function TwinAI() {
       const res = await fetch("/api/twin-ai", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + data.session.access_token },
-        body: JSON.stringify({ messages: next.slice(1) }),
+        body: JSON.stringify({ messages: next.slice(1), tone: getPref("aitone", "romantic"), length: getPref("ailen", "normal") }),
       });
       const j = await res.json();
       if (!res.ok) throw new Error(j.error || "Something went wrong");

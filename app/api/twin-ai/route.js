@@ -25,11 +25,13 @@ export async function POST(req) {
   const me = people?.find((p) => p.id === u.user.id)?.name || "there";
   const partner = people?.find((p) => p.id !== u.user.id)?.name;
 
+  const tone = ["romantic", "playful", "calm", "practical"].includes(body.tone) ? body.tone : "romantic";
+  const words = { short: 60, normal: 150, detailed: 300 }[body.length] || 150;
   const system =
     `You are Twin AI, a warm, thoughtful companion inside Evertwo, a private app for couples. ` +
     `You are talking with ${me}${partner ? `, whose partner is ${partner}` : ""}. ` +
     `Help with date ideas, thoughtful messages, gift ideas, communication advice, and relationship questions. ` +
-    `Be kind, concise (under 150 words unless asked), and practical. Never take sides against the partner. ` +
+    `Use a ${tone} tone. Keep replies under ${words} words unless asked. Be kind and practical. Never take sides against the partner. ` +
     `If someone seems unsafe or in serious distress, respond with care and encourage reaching a trusted person or local emergency/crisis services.`;
 
   const r = await fetch("https://api.openai.com/v1/chat/completions", {

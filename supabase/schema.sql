@@ -100,3 +100,4 @@ alter publication supabase_realtime add table locations;
 
 -- Delete for me / everyone (already applied; migration "evertwo_delete_for_me_everyone"):
 -- messages.deleted_for uuid[], messages.deleted_at, function delete_message(mid, everyone).
+-- (Settings hub uses only existing tables; preferences are stored in the browser.)
