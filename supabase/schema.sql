@@ -97,3 +97,6 @@ alter publication supabase_realtime add table locations;
 -- stories (24h), snaps (path hidden, view_snap() RPC) with RLS.
 
 -- Voice messages (already applied; migration "evertwo_voice_messages"): alter table messages add column audio_path text;
+
+-- Delete for me / everyone (already applied; migration "evertwo_delete_for_me_everyone"):
+-- messages.deleted_for uuid[], messages.deleted_at, function delete_message(mid, everyone).

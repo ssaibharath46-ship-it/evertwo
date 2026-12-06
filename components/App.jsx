@@ -58,6 +58,12 @@ export default function App() {
 
   return (
     <div className="wrap">
+      <aside className="side">
+        <div className="brand" style={{ marginBottom: 14 }}><div className="logo">♥</div>Evertwo</div>
+        {[["Main", [["home", "Home", "🏠"], ["chat", "Chat", "💬"], ["call", "Video call", "📞"], ["ai", "Twin AI", "🤖"]]], ...SECTIONS].map(([t, items]) => (
+          <div key={t}><h3>{t}</h3>{items.map(([k, l, e]) => <button key={k} className={"sidebtn" + (tab === k ? " on" : "")} onClick={() => setTab(k)}>{e} {l}</button>)}</div>
+        ))}
+      </aside>
       <div className="top"><div className="brand"><div className="logo">♥</div>Evertwo</div><button className="ghost" onClick={() => setTab("settings")}>⚙️</button></div>
       {!partner && <Invite coupleId={me.couple_id} onPaired={loadProfiles} />}
       {tab === "home" && <Home me={me} partner={partner} setTab={setTab} />}
@@ -238,6 +244,7 @@ function Home({ me, partner, setTab }) {
         {events.length ? events.map((e) => <p key={e.id}>📅 <b>{e.title}</b> <span className="muted">· {e.starts_on}</span></p>) : <p className="muted">Nothing planned yet — add a date night!</p>}
       </div>
       <div className="card"><p className="muted">Our anniversary</p><input type="date" value={ann || ""} onChange={(e) => saveAnn(e.target.value)} /></div>
+      {SECTIONS.map(([t, items]) => <div key={t}><h3>{t}</h3><div className="grid">{items.map(([k, l, e]) => <button key={k} onClick={() => setTab(k)}><span>{e}</span>{l}</button>)}</div></div>)}
     </>
   );
 }

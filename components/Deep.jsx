@@ -6,31 +6,26 @@ import { Games as Classic } from "./Extras";
 const EMO = ["❤️", "😂", "😍", "👍", "😮", "😢"];
 
 /* ---------- Chat ---------- */
+const dayLabel = (d) => { const x = new Date(d), t = new Date(), y = new Date(Date.now() - 864e5); const k = (a) => a.toLocaleDateString("en-CA"); return k(x) === k(t) ? "Today" : k(x) === k(y) ? "Yesterday" : x.toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }); };
 export function Chat({ me, partner }) {
   const [msgs, setMsgs] = useState([]);
   const [urls, setUrls] = useState({});
+  const [aurls, setAurls] = useState({});
   const [text, setText] = useState("");
   const [reply, setReply] = useState(null);
-  const [pick, setPick] = useState(null);
+  const [sheet, setSheet] = useState(null);
   const [busy, setBusy] = useState(false);
   const [recording, setRecording] = useState(false);
   const [secs, setSecs] = useState(0);
-  const [aurls, setAurls] = useState({});
   const recRef = useRef({ mr: null, chunks: [], cancel: false, timer: null });
   const end = useRef(null);
   const load = async () => {
     const { data } = await supabase.from("messages").select("*").order("created_at", { ascending: false }).limit(300);
-    const rows = (data || []).reverse(); setMsgs(rows);
-    const imgs = rows.filter((m) => m.image_path);
-    if (imgs.length) {
-      const { data: u } = await supabase.storage.from("photos").createSignedUrls(imgs.map((m) => m.image_path), 3600);
-      setUrls(Object.fromEntries(imgs.map((m, i) => [m.id, u?.[i]?.signedUrl])));
-    }
-    const vox = rows.filter((m) => m.audio_path);
-    if (vox.length) {
-      const { data: u } = await supabase.storage.from("media").createSignedUrls(vox.map((m) => m.audio_path), 3600);
-      setAurls(Object.fromEntries(vox.map((m, i) => [m.id, u?.[i]?.signedUrl])));
-    }
+    const rows = (data || []).reverse().filter((m) => !(m.deleted_for || []).includes(me.id));
+    setMsgs(rows);
+    const imgs = rows.filter((m) => m.image_path), vox = rows.filter((m) => m.audio_path);
+    if (imgs.length) { const { data: u } = await supabase.storage.from("photos").createSignedUrls(imgs.map((m) => m.image_path), 3600); setUrls(Object.fromEntries(imgs.map((m, i) => [m.id, u?.[i]?.signedUrl]))); }
+    if (vox.length) { const { data: u } = await supabase.storage.from("media").createSignedUrls(vox.map((m) => m.audio_path), 3600); setAurls(Object.fromEntries(vox.map((m, i) => [m.id, u?.[i]?.signedUrl]))); }
     if (rows.some((m) => m.sender_id !== me.id && !m.read_at)) supabase.rpc("mark_read");
   };
   useEffect(() => {
@@ -77,39 +72,61 @@ export function Chat({ me, partner }) {
     } catch { alert("Microphone permission is needed to record."); }
   }
   const stopRec = (cancel) => { const r = recRef.current; r.cancel = cancel; if (r.mr && r.mr.state !== "inactive") r.mr.stop(); };
+  async function del(m, everyone) {
+    setSheet(null);
+    const { error } = await supabase.rpc("delete_message", { mid: m.id, everyone });
+    if (error) return alert(error.message);
+    if (everyone) { if (m.image_path) supabase.storage.from("photos").remove([m.image_path]); if (m.audio_path) supabase.storage.from("media").remove([m.audio_path]); }
+    load();
+  }
   const byId = Object.fromEntries(msgs.map((m) => [m.id, m]));
   const lastMine = [...msgs].reverse().find((m) => m.sender_id === me.id);
+  let lastDay = "";
+  const sm = sheet, smine = sm && sm.sender_id === me.id, stext = sm && !sm.image_path && !sm.audio_path;
   return (
     <>
-      <div>{msgs.map((m) => {
-        const mine = m.sender_id === me.id, q = m.reply_to && byId[m.reply_to];
-        const counts = Object.values(m.reactions || {}).reduce((a, e) => ({ ...a, [e]: (a[e] || 0) + 1 }), {});
-        return (
-          <div key={m.id} className={"bub" + (mine ? " me" : "")}>
-            {q && <div className="muted" style={{ borderLeft: "3px solid var(--accent)", paddingLeft: 8, marginBottom: 4 }}>{q.body.slice(0, 60)}</div>}
-            {m.image_path && (urls[m.id] ? <img src={urls[m.id]} alt="" style={{ maxWidth: "100%", borderRadius: 12 }} /> : <span className="muted">Loading photo…</span>)}
-            {m.audio_path && (aurls[m.id] ? <audio controls preload="none" src={aurls[m.id]} style={{ width: 230, maxWidth: "100%" }} /> : <span className="muted">🎤 Loading voice…</span>)}
-            {!m.image_path && !m.audio_path && <span style={{ whiteSpace: "pre-wrap" }}>{m.body}</span>}
-            {m.edited_at && <span className="muted"> (edited)</span>}
-            {Object.keys(counts).length > 0 && <div>{Object.entries(counts).map(([e, n]) => <span key={e} style={{ marginRight: 6 }}>{e}{n > 1 ? n : ""}</span>)}</div>}
-            <div className="muted" style={{ fontSize: 12 }}>
-              {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}{mine && m.id === lastMine?.id && (m.read_at ? " · ✓✓ Seen" : " · ✓ Sent")}
-              {" "}<a onClick={() => setPick(pick === m.id ? null : m.id)} style={{ cursor: "pointer" }}>☺</a>
-              {" "}<a onClick={() => setReply(m)} style={{ cursor: "pointer" }}>↩</a>
-              {mine && !m.image_path && !m.audio_path && <> <a style={{ cursor: "pointer" }} onClick={async () => { const b = window.prompt("Edit message", m.body); if (b?.trim()) await supabase.from("messages").update({ body: b.trim(), edited_at: new Date().toISOString() }).eq("id", m.id); }}>✎</a></>}
-              {mine && <> <a style={{ cursor: "pointer" }} onClick={() => window.confirm("Delete this message?") && supabase.from("messages").delete().eq("id", m.id)}>🗑</a></>}
-            </div>
-            {pick === m.id && <div>{EMO.map((e) => <button key={e} className="ghost" style={{ padding: "4px 8px" }} onClick={() => { supabase.rpc("react_message", { mid: m.id, emo: e }); setPick(null); }}>{e}</button>)}</div>}
-          </div>);
-      })}<div ref={end} /></div>
-      {reply && <p className="muted">Replying to: {reply.body.slice(0, 50)} <a style={{ cursor: "pointer" }} onClick={() => setReply(null)}>✕</a></p>}
-      {recording && <div className="card row" style={{ justifyContent: "space-between" }}><span>🔴 Recording {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, "0")}</span>
+      <div className="chathead">
+        <div className="avatar b" style={{ width: 42, height: 42, fontSize: 18 }}>{(partner?.name || "?").charAt(0).toUpperCase()}</div>
+        <div style={{ flex: 1 }}><b>{partner?.name || "Waiting for partner"}</b><div className="muted" style={{ fontSize: 12 }}>{partner ? "● Connected" : "Share your invite code"}</div></div>
+      </div>
+      <div className="chatbg">
+        {msgs.map((m) => {
+          const mine = m.sender_id === me.id, q = m.reply_to && byId[m.reply_to], dead = !!m.deleted_at;
+          const counts = Object.values(m.reactions || {}).reduce((a, e) => ({ ...a, [e]: (a[e] || 0) + 1 }), {});
+          const dl = dayLabel(m.created_at), showDay = dl !== lastDay; lastDay = dl;
+          return (
+            <div key={m.id}>
+              {showDay && <div className="dsep"><span>{dl}</span></div>}
+              <div className={"bub" + (mine ? " me" : "")} onClick={() => !dead && setSheet(m)} style={{ cursor: dead ? "default" : "pointer" }}>
+                {q && !dead && <div className="quote-in">{q.deleted_at ? "Deleted message" : q.body.slice(0, 60)}</div>}
+                {dead ? <i className="muted">🚫 This message was deleted</i> : <>
+                  {m.image_path && (urls[m.id] ? <img src={urls[m.id]} alt="" style={{ maxWidth: "100%", borderRadius: 14, display: "block" }} /> : <span className="muted">Loading photo…</span>)}
+                  {m.audio_path && (aurls[m.id] ? <audio controls preload="none" src={aurls[m.id]} style={{ width: 230, maxWidth: "100%" }} onClick={(e) => e.stopPropagation()} /> : <span className="muted">🎤 Loading…</span>)}
+                  {!m.image_path && !m.audio_path && <span style={{ whiteSpace: "pre-wrap" }}>{m.body}</span>}
+                  {m.edited_at && <span className="muted"> (edited)</span>}</>}
+                {Object.keys(counts).length > 0 && !dead && <div className="reacts">{Object.entries(counts).map(([e, n]) => <span key={e}>{e}{n > 1 ? n : ""}</span>)}</div>}
+                <div className="meta">{new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}{mine && m.id === lastMine?.id && !dead && (m.read_at ? " ✓✓" : " ✓")}</div>
+              </div>
+            </div>);
+        })}
+        <div ref={end} />
+      </div>
+      {reply && <div className="replybar">↩ {reply.body.slice(0, 50)} <a onClick={() => setReply(null)}>✕</a></div>}
+      {recording && <div className="replybar" style={{ justifyContent: "space-between" }}><span>🔴 Recording {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, "0")}</span>
         <span className="row"><button className="ghost" onClick={() => stopRec(true)}>Cancel</button><button onClick={() => stopRec(false)}>Send ➤</button></span></div>}
-      <form className="row" onSubmit={send}>
-        <label className="ghost" style={{ cursor: "pointer", padding: "11px 14px", border: "1px solid var(--line)", borderRadius: 999 }}>📷<input type="file" accept="image/*" hidden onChange={attach} disabled={busy} /></label>
-        <button type="button" className="ghost" onClick={startRec} disabled={recording || busy} title="Voice message">🎤</button>
-        <input placeholder={busy ? "Sending…" : "Say something sweet…"} value={text} onChange={(e) => setText(e.target.value)} /><button>Send</button>
+      <form className="composer" onSubmit={send}>
+        <label className="icon">📷<input type="file" accept="image/*" hidden onChange={attach} disabled={busy} /></label>
+        <input placeholder={busy ? "Sending…" : "Message"} value={text} onChange={(e) => setText(e.target.value)} />
+        {text.trim() ? <button className="icon go">➤</button> : <button type="button" className="icon go" onClick={startRec} disabled={recording || busy}>🎤</button>}
       </form>
+      {sm && <div className="sheetbg" onClick={() => setSheet(null)}><div className="sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="row" style={{ justifyContent: "space-around" }}>{EMO.map((e) => <button key={e} className="ghost" style={{ fontSize: 24, padding: "8px 10px" }} onClick={() => { supabase.rpc("react_message", { mid: sm.id, emo: e }); setSheet(null); }}>{e}</button>)}</div>
+        <button className="ghost" onClick={() => { setReply(sm); setSheet(null); }}>↩ Reply</button>
+        {stext && <button className="ghost" onClick={() => { navigator.clipboard?.writeText(sm.body); setSheet(null); }}>📋 Copy</button>}
+        {smine && stext && <button className="ghost" onClick={async () => { const b = window.prompt("Edit message", sm.body); setSheet(null); if (b?.trim()) await supabase.from("messages").update({ body: b.trim(), edited_at: new Date().toISOString() }).eq("id", sm.id); }}>✎ Edit</button>}
+        <button className="ghost" onClick={() => del(sm, false)}>🗑 Delete for me</button>
+        {smine && <button className="danger" onClick={() => window.confirm("Delete for everyone? Your partner will see “This message was deleted”.") && del(sm, true)}>🗑 Delete for everyone</button>}
+      </div></div>}
     </>
   );
 }
