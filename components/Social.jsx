@@ -117,17 +117,17 @@ export function Snaps({ me, partner }) {
   useEffect(() => { load(); const ch = supabase.channel("snaps").on("postgres_changes", { event: "*", schema: "public", table: "snaps" }, load).subscribe(); return () => supabase.removeChannel(ch); }, []);
   useEffect(() => { if (!show) return; if (show.left <= 0) return close(); const t = setTimeout(() => setShow((s) => s && { ...s, left: s.left - 1 }), 1000); return () => clearTimeout(t); }, [show]);
   const vref = useRef(null), streamRef = useRef(null), blobRef = useRef(null);
-  const [cam, setCam] = useState(false), [facing, setFacing] = useState("user"), [shot, setShot] = useState(null);
+  const [cam, setCam] = useState(false), [facing, setFacing] = useState("user"), [shot, setShot] = useState(null), [camKey, setCamKey] = useState(0);
   function stopCam() { streamRef.current?.getTracks().forEach((t) => t.stop()); streamRef.current = null; setCam(false); }
   async function startCam(f = facing) {
     stopCam(); setErr("");
     try {
-      const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: f, width: { ideal: 1280 }, height: { ideal: 1280 } }, audio: false });
-      streamRef.current = st; setShot(null); setCam(true);
-      setTimeout(() => { if (vref.current) { vref.current.srcObject = st; vref.current.play().catch(() => {}); } }, 0);
+      const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: f }, width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false });
+      streamRef.current = st; setShot(null); setCam(true); setCamKey((k) => k + 1);
     } catch { setErr("Camera permission is needed to take a snap. Allow it in your browser’s site settings."); }
   }
   useEffect(() => () => stopCam(), []);
+  useEffect(() => { const v = vref.current, st = streamRef.current; if (cam && v && st) { v.srcObject = st; v.muted = true; v.play().catch(() => {}); } }, [camKey]);
   function capture() {
     const v = vref.current; if (!v || !v.videoWidth) return;
     const c = document.createElement("canvas"); c.width = v.videoWidth; c.height = v.videoHeight;
@@ -135,7 +135,11 @@ export function Snaps({ me, partner }) {
     x.drawImage(v, 0, 0);
     c.toBlob((b) => { blobRef.current = b; setShot(URL.createObjectURL(b)); stopCam(); }, "image/jpeg", 0.85);
   }
-  function flip() { const f = facing === "user" ? "environment" : "user"; setFacing(f); startCam(f); }
+  async function flip() {
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
+    if (devs.length < 2) return setErr("This device has only one camera to switch to.");
+    const f = facing === "user" ? "environment" : "user"; setFacing(f); startCam(f);
+  }
   async function send() {
     const b = blobRef.current; if (!b) return;
     setBusy(true); setErr("");

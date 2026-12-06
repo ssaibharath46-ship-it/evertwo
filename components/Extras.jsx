@@ -252,10 +252,11 @@ export function Vault({ me }) {
 
 /* ---------- Globe 3D ---------- */
 export function GlobeView({ me, partner }) {
-  const box = useRef(null), mapRef = useRef(null), mlRef = useRef(null), marks = useRef({});
-  const [places, setPlaces] = useState([]);
-  const [locs, setLocs] = useState([]);
+  const box = useRef(null), mapRef = useRef(null), mlRef = useRef(null), marks = useRef({}), pendM = useRef(null), first = useRef(true);
+  const [places, setPlaces] = useState([]), [locs, setLocs] = useState([]), [ready, setReady] = useState(false);
+  const [q, setQ] = useState(""), [res, setRes] = useState([]), [pending, setPending] = useState(null), [style, setStyle] = useState("streets-v2"), [err, setErr] = useState("");
   const key = process.env.NEXT_PUBLIC_MAPTILER_KEY;
+  const styleUrl = (st) => `https://api.maptiler.com/maps/${st}/style.json?key=${key}`;
   const loadPlaces = () => supabase.from("places").select("*").order("created_at").then(({ data }) => setPlaces(data || []));
   useEffect(() => {
     let dead = false;
@@ -263,36 +264,68 @@ export function GlobeView({ me, partner }) {
       const ml = (await import("maplibre-gl")).default;
       if (dead || !box.current) return;
       mlRef.current = ml;
-      const map = new ml.Map({ container: box.current, center: [78, 20], zoom: 1.4, style: `https://api.maptiler.com/maps/satellite/style.json?key=${key}` });
+      const map = new ml.Map({ container: box.current, center: [78, 20], zoom: 1.6, style: styleUrl("streets-v2") });
       mapRef.current = map;
+      map.addControl(new ml.NavigationControl(), "top-right");
       map.on("style.load", () => map.setProjection({ type: "globe" }));
-      map.on("click", async (e) => {
-        const name = window.prompt("Name this place (e.g. Our first date)");
-        if (name && name.trim()) { await supabase.from("places").insert({ couple_id: me.couple_id, name: name.trim(), lat: e.lngLat.lat, lng: e.lngLat.lng }); loadPlaces(); }
-      });
-      setPlaces((p) => [...p]);
+      map.on("click", (e) => setPending({ lng: e.lngLat.lng, lat: e.lngLat.lat, name: "" }));
+      setReady(true);
     })();
     loadPlaces();
     supabase.from("locations").select("*").then(({ data }) => setLocs(data || []));
     return () => { dead = true; mapRef.current?.remove(); mapRef.current = null; };
   }, []);
+  useEffect(() => { if (first.current) { first.current = false; return; } mapRef.current?.setStyle(styleUrl(style)); }, [style]);
   useEffect(() => {
     const map = mapRef.current, ml = mlRef.current; if (!map || !ml) return;
     Object.values(marks.current).forEach((m) => m.remove()); marks.current = {};
     const add = (id, lng, lat, color, label) => {
       const el = document.createElement("div");
-      el.title = label; el.style.cssText = `width:14px;height:14px;border-radius:50%;border:2px solid #fff;background:${color}`;
-      marks.current[id] = new ml.Marker({ element: el }).setLngLat([lng, lat]).setPopup(new ml.Popup().setText(label)).addTo(map);
+      el.style.cssText = `width:16px;height:16px;border-radius:50%;border:3px solid #fff;background:${color};box-shadow:0 0 0 4px ${color}55`;
+      marks.current[id] = new ml.Marker({ element: el }).setLngLat([lng, lat]).setPopup(new ml.Popup({ offset: 14 }).setText(label)).addTo(map);
     };
-    places.forEach((p) => add("p" + p.id, p.lng, p.lat, "#C21A8B", p.name));
-    locs.forEach((l) => add("u" + l.user_id, l.lng, l.lat, "#2b7fff", l.user_id === me.id ? "You" : partner?.name || "Partner"));
-  }, [places, locs]);
+    places.forEach((p) => add("p" + p.id, p.lng, p.lat, "#D81B8F", p.name));
+    locs.forEach((l) => add("u" + l.user_id, l.lng, l.lat, "#2b7fff", l.user_id === me.id ? "You (live)" : (partner?.name || "Partner") + " (live)"));
+  }, [places, locs, ready]);
+  useEffect(() => {
+    const map = mapRef.current, ml = mlRef.current; if (!map || !ml) return;
+    pendM.current?.remove(); pendM.current = null;
+    if (pending) { const el = document.createElement("div"); el.textContent = "📍"; el.style.cssText = "font-size:30px;line-height:1;transform:translateY(-12px)"; pendM.current = new ml.Marker({ element: el }).setLngLat([pending.lng, pending.lat]).addTo(map); }
+  }, [pending?.lng, pending?.lat, ready]);
+  useEffect(() => {
+    const t = q.trim(); if (t.length < 2) return setRes([]);
+    const id = setTimeout(async () => {
+      try {
+        const r = await fetch(`https://api.maptiler.com/geocoding/${encodeURIComponent(t)}.json?key=${key}&limit=6`);
+        const j = await r.json();
+        setRes((j.features || []).map((f) => ({ name: f.place_name, text: f.text, lng: f.center[0], lat: f.center[1] }))); setErr("");
+      } catch { setErr("Search is unavailable right now."); }
+    }, 350);
+    return () => clearTimeout(id);
+  }, [q]);
+  const fly = (lng, lat, zoom = 11) => mapRef.current?.flyTo({ center: [lng, lat], zoom, speed: 1.4 });
+  const pick = (r) => { fly(r.lng, r.lat); setPending({ lng: r.lng, lat: r.lat, name: r.text || r.name }); setRes([]); setQ(""); };
+  async function save() {
+    if (!pending?.name.trim()) return;
+    const { error } = await supabase.from("places").insert({ couple_id: me.couple_id, name: pending.name.trim(), lat: pending.lat, lng: pending.lng });
+    if (error) return setErr(error.message);
+    setPending(null); loadPlaces();
+  }
   return (
     <>
-      <div className="card"><h2>Our globe</h2><p className="muted">Tap anywhere on the globe to pin a place that matters to you two. Blue dots are live locations.</p>
-        {!key && <p className="err">Set NEXT_PUBLIC_MAPTILER_KEY.</p>}</div>
-      <div ref={box} style={{ height: 420, borderRadius: 18, overflow: "hidden" }} />
-      {places.map((p) => <div className="card row" key={p.id}><span style={{ flex: 1 }}>📍 {p.name}</span>
+      <div className="card" style={{ position: "relative", zIndex: 5 }}>
+        <h2>Our globe 🌍</h2>
+        <input placeholder="🔍 Search a city, place or address to pin…" value={q} onChange={(e) => setQ(e.target.value)} />
+        {res.length > 0 && <div className="slist" style={{ marginTop: 6 }}>{res.map((r, i) => <button key={i} className="srow" onClick={() => pick(r)}><span className="sico">📍</span><span className="stxt"><b>{r.text}</b><small>{r.name}</small></span></button>)}</div>}
+        <div className="row" style={{ marginTop: 8 }}>{[["streets-v2", "🗺 Map"], ["hybrid", "🛰 Satellite"]].map(([k, l]) => <button key={k} className={style === k ? "" : "ghost"} onClick={() => setStyle(k)}>{l}</button>)}</div>
+        <p className="muted">Search, or tap anywhere on the globe, to drop a pin. Blue dots are live locations.</p>
+        {!key && <p className="err">Set NEXT_PUBLIC_MAPTILER_KEY.</p>}{err && <p className="err">{err}</p>}
+      </div>
+      {pending && <div className="card"><p className="muted">New pin · {pending.lat.toFixed(3)}, {pending.lng.toFixed(3)}</p>
+        <input placeholder="Name this place (e.g. Our first date)" value={pending.name} onChange={(e) => setPending({ ...pending, name: e.target.value })} autoFocus />
+        <div className="row"><button onClick={save} disabled={!pending.name.trim()}>📍 Save pin</button><button className="ghost" onClick={() => setPending(null)}>Cancel</button></div></div>}
+      <div ref={box} style={{ height: 440, borderRadius: 20, overflow: "hidden" }} />
+      {places.map((p) => <div className="card row" key={p.id}><span style={{ flex: 1, cursor: "pointer" }} onClick={() => fly(p.lng, p.lat, 12)}>📍 {p.name}</span>
         <button className="ghost" onClick={async () => { await supabase.from("places").delete().eq("id", p.id); loadPlaces(); }}>✕</button></div>)}
     </>
   );
