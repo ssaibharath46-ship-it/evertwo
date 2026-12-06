@@ -6,16 +6,19 @@ import { Places, Search, Level, MySpace, Study, Fights, Surprises, Routine } fro
 import { Calendar, Money, Settings } from "./More";
 import { Photos, Period, Vault, GlobeView } from "./Extras";
 import { Chat, Music, Games } from "./Deep";
+import { Reels, Stories, Snaps } from "./Social";
 
 const MAIN = ["home", "chat", "call", "ai", "menu"];
 const TABS = [["daily","Daily Q","❓"],["notes","Notes","💌"],["memories","Memories","📖"],["bucket","Bucket","🪣"],["photos","Photos","📷"],["music","Music","🎵"],["games","Games","🎮"],["map","Live map","📍"],["globe","Globe","🌍"],["calendar","Calendar","📅"],["places","Places","🍽"],["money","Money","💰"],["routine","Routine","✅"],["study","Study","📚"],["surprises","Surprises","🎁"],["fights","Talk it out","🕊"],["period","Period","🌸"],["vault","Vault","🔒"],["myspace","My space","🧘"],["level","Level","⭐"],["search","Search","🔎"],["settings","Settings","⚙️"]];
 const SECTIONS = [
+  ["Social", [["reels","Reels","🎬"],["stories","Stories","⭕"],["snaps","Snaps","👻"]]],
   ["Us", [["level","Level","🏆"],["daily","Daily Q","❓"],["notes","Love notes","💌"],["fights","Talk it out","🕊"]]],
   ["Memories", [["memories","Memories","📖"],["photos","Photos","📷"],["globe","Globe","🌍"],["places","Places","🍽"]]],
   ["Plans", [["calendar","Calendar","📅"],["bucket","Bucket list","🌟"],["routine","Routine","✅"],["surprises","Surprises","🎁"],["money","Money","💰"],["map","Live map","📍"]]],
   ["Together", [["music","Music","🎵"],["games","Games","🎮"],["study","Study","📚"]]],
   ["My space", [["myspace","My space","🧘"],["period","Period","🌸"],["vault","Vault","🔒"],["search","Search","🔎"],["settings","Settings","⚙️"]]],
 ];
+const META = { chat: ["💬", "Chat"], call: ["📞", "Video call"], ai: ["🤖", "Twin AI"], ...Object.fromEntries(SECTIONS.flatMap(([, i]) => i.map(([k, l, e]) => [k, [e, l]]))) };
 const MOODS = ["😍", "😊", "😌", "😴", "😢", "😡"];
 
 export default function App() {
@@ -59,6 +62,9 @@ export default function App() {
       {!partner && <Invite coupleId={me.couple_id} onPaired={loadProfiles} />}
       {tab === "home" && <Home me={me} partner={partner} setTab={setTab} />}
       {tab === "chat" && <Chat me={me} partner={partner} />}
+      {tab === "reels" && <Reels me={me} partner={partner} />}
+      {tab === "stories" && <Stories me={me} partner={partner} />}
+      {tab === "snaps" && <Snaps me={me} partner={partner} />}
       {tab === "places" && <Places me={me} />}
       {tab === "search" && <Search />}
       {tab === "level" && <Level />}
@@ -68,7 +74,8 @@ export default function App() {
       {tab === "surprises" && <Surprises me={me} />}
       {tab === "routine" && <Routine me={me} partner={partner} />}
       {tab === "menu" && SECTIONS.map(([t, items]) => <div key={t}><h3>{t}</h3><div className="grid">{items.map(([k, l, e]) => <button key={k} onClick={() => setTab(k)}><span>{e}</span>{l}</button>)}</div></div>)}
-      {!MAIN.includes(tab) && tab !== "menu" && <button className="ghost" style={{ marginBottom: 10 }} onClick={() => setTab("menu")}>← All features</button>}
+      {tab !== "home" && tab !== "menu" && META[tab] && <div className="pagehead">{!MAIN.includes(tab) && <button className="ghost" onClick={() => setTab("menu")}>‹</button>}<h2>{META[tab][0]} {META[tab][1]}</h2></div>}
+      {tab === "menu" && <h2 style={{ marginBottom: 0 }}>Everything together ✨</h2>}
       {tab === "calendar" && <Calendar me={me} />}
       {tab === "money" && <Money me={me} partner={partner} />}
       {tab === "settings" && <Settings me={me} partner={partner} onChange={loadProfiles} />}
@@ -99,29 +106,35 @@ function Auth() {
   const [mode, setMode] = useState("in");
   const [f, setF] = useState({ name: "", email: "", password: "" });
   const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
   async function submit(e) {
-    e.preventDefault(); setMsg("");
+    e.preventDefault(); setMsg(""); setBusy(true);
     const { error } = mode === "in"
       ? await supabase.auth.signInWithPassword({ email: f.email, password: f.password })
       : await supabase.auth.signUp({ email: f.email, password: f.password, options: { data: { name: f.name } } });
+    setBusy(false);
     if (error) setMsg(error.message);
-    else if (mode === "up") setMsg("Account created. If asked, confirm your email, then sign in.");
+    else if (mode === "up") setMsg("Account created! If it asks you to confirm your email, check your inbox, then sign in.");
   }
   return (
-    <div className="wrap">
-      <h1>Evertwo</h1>
-      <p className="muted">A private space for two.</p>
+    <div className="wrap" style={{ paddingTop: 40 }}>
+      <div style={{ textAlign: "center", marginBottom: 22 }}>
+        <div className="logo" style={{ width: 72, height: 72, borderRadius: 22, fontSize: 34, margin: "0 auto 14px" }}>♥</div>
+        <h1 style={{ fontSize: 40, marginBottom: 4 }}>Evertwo</h1>
+        <p className="muted">A private space built for two</p>
+        <div className="chips"><span className="pill">💬 Chat</span><span className="pill">📍 Live map</span><span className="pill">📞 Calls</span><span className="pill">📖 Memories</span><span className="pill">🎮 Games</span></div>
+      </div>
+      <div className="row" style={{ marginBottom: 12 }}>
+        <button className={mode === "in" ? "" : "ghost"} style={{ flex: 1 }} onClick={() => setMode("in")}>Sign in</button>
+        <button className={mode === "up" ? "" : "ghost"} style={{ flex: 1 }} onClick={() => setMode("up")}>Create account</button>
+      </div>
       <form className="card" onSubmit={submit}>
+        <h2>{mode === "in" ? "Welcome back ❤️" : "Start your story ✨"}</h2>
         {mode === "up" && <input placeholder="Your name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required />}
         <input type="email" placeholder="Email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required />
         <input type="password" placeholder="Password (min 6)" minLength={6} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} required />
-        {msg && <p className="err">{msg}</p>}
-        <div className="row" style={{ marginTop: 8 }}>
-          <button>{mode === "in" ? "Sign in" : "Create account"}</button>
-          <button type="button" className="ghost" onClick={() => setMode(mode === "in" ? "up" : "in")}>
-            {mode === "in" ? "New here?" : "Have an account?"}
-          </button>
-        </div>
+        {msg && <p className={msg.startsWith("Account created") ? "muted" : "err"}>{msg}</p>}
+        <button style={{ width: "100%", marginTop: 8 }} disabled={busy}>{busy ? "Please wait…" : mode === "in" ? "Sign in" : "Create account"}</button>
       </form>
     </div>
   );
@@ -354,65 +367,80 @@ function Notes({ me }) {
 }
 
 function Call({ partner }) {
-  const roomRef = useRef(null);
-  const remoteBox = useRef(null);
-  const localBox = useRef(null);
+  const roomRef = useRef(null), remoteBox = useRef(null), localBox = useRef(null);
   const [state, setState] = useState("idle");
-  const [err, setErr] = useState("");
-  const [mic, setMic] = useState(true);
-  const [cam, setCam] = useState(true);
-
+  const [err, setErr] = useState(""), [mic, setMic] = useState(true), [cam, setCam] = useState(true), [share, setShare] = useState(false);
+  const [here, setHere] = useState(false), [secs, setSecs] = useState(0);
+  const name = partner?.name || "your partner";
   const attach = (track, box) => {
     const el = track.attach();
-    el.style.cssText = "width:100%;border-radius:16px;background:#000";
+    if (track.kind === "video") el.className = "callvid"; else el.style.display = "none";
     box.current?.appendChild(el);
   };
   const detach = (track) => track.detach().forEach((e) => e.remove());
+  useEffect(() => { if (state !== "live") return; const t = setInterval(() => setSecs((x) => x + 1), 1000); return () => clearInterval(t); }, [state]);
 
   async function join() {
-    setErr(""); setState("connecting");
+    setErr(""); setState("connecting"); setSecs(0);
     try {
       const { data } = await supabase.auth.getSession();
       const res = await fetch("/api/livekit-token", { method: "POST", headers: { Authorization: "Bearer " + data.session.access_token } });
       const j = await res.json();
       if (!res.ok) throw new Error(j.error || "Could not start call");
-      const { Room, RoomEvent } = await import("livekit-client");
-      const room = new Room({ adaptiveStream: true });
+      const { Room, RoomEvent, VideoPresets } = await import("livekit-client");
+      const room = new Room({
+        adaptiveStream: true, dynacast: true,
+        videoCaptureDefaults: { resolution: VideoPresets.h540.resolution, facingMode: "user" },
+        audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        publishDefaults: { simulcast: true },
+      });
       roomRef.current = room;
       room.on(RoomEvent.TrackSubscribed, (t) => attach(t, remoteBox));
       room.on(RoomEvent.TrackUnsubscribed, detach);
-      room.on(RoomEvent.LocalTrackPublished, (pub) => { if (pub.track?.kind === "video") attach(pub.track, localBox); });
-      room.on(RoomEvent.Disconnected, () => setState("idle"));
+      room.on(RoomEvent.ParticipantConnected, () => setHere(true));
+      room.on(RoomEvent.ParticipantDisconnected, () => setHere(room.remoteParticipants.size > 0));
+      room.on(RoomEvent.LocalTrackPublished, (pub) => { if (pub.track?.kind === "video" && pub.source === "camera") attach(pub.track, localBox); });
+      room.on(RoomEvent.Disconnected, () => { setState("idle"); setHere(false); });
       await room.connect(j.url, j.token);
+      setHere(room.remoteParticipants.size > 0);
       await room.localParticipant.setMicrophoneEnabled(true);
       await room.localParticipant.setCameraEnabled(true);
-      setMic(true); setCam(true); setState("live");
+      setMic(true); setCam(true); setShare(false); setState("live");
     } catch (e) {
       setErr(e.message || "Call failed"); setState("idle");
       roomRef.current?.disconnect();
     }
   }
-  function leave() { roomRef.current?.disconnect(); if (remoteBox.current) remoteBox.current.innerHTML = ""; if (localBox.current) localBox.current.innerHTML = ""; setState("idle"); }
+  function leave() { roomRef.current?.disconnect(); if (remoteBox.current) remoteBox.current.innerHTML = ""; if (localBox.current) localBox.current.innerHTML = ""; setState("idle"); setHere(false); }
   useEffect(() => () => roomRef.current?.disconnect(), []);
-
+  const lp = () => roomRef.current?.localParticipant;
+  const live = state === "live";
+  const mm = `${String(Math.floor(secs / 60)).padStart(2, "0")}:${String(secs % 60).padStart(2, "0")}`;
   return (
     <>
-      <div className="card">
-        <h2>Video call</h2>
-        <p className="muted">Both of you press “Join call” to meet in your private room.</p>
-        {state !== "live" && <button onClick={join} disabled={state === "connecting"}>{state === "connecting" ? "Connecting…" : "Join call"}</button>}
-        {state === "live" && (
-          <div className="row">
-            <button className="ghost" onClick={() => { roomRef.current.localParticipant.setMicrophoneEnabled(!mic); setMic(!mic); }}>{mic ? "Mute" : "Unmute"}</button>
-            <button className="ghost" onClick={() => { roomRef.current.localParticipant.setCameraEnabled(!cam); setCam(!cam); }}>{cam ? "Camera off" : "Camera on"}</button>
-            <button onClick={leave}>Leave</button>
+      <div className="callstage">
+        <div ref={remoteBox} className="remote" />
+        <div ref={localBox} className="pip" style={{ display: live && cam ? "block" : "none" }} />
+        {!live && (
+          <div className="callwait">
+            <div className="avatar b" style={{ width: 88, height: 88, fontSize: 36, margin: "0 auto" }}>{(partner?.name || "?").charAt(0).toUpperCase()}</div>
+            <h2>{state === "connecting" ? "Connecting…" : `Call ${name}`}</h2>
+            <p className="muted">Video and voice, just the two of you.</p>
+            <button onClick={join} disabled={state === "connecting" || !partner}>📞 {state === "connecting" ? "Please wait" : "Start / join call"}</button>
+            {err && <p className="err">{err}</p>}
           </div>
         )}
-        {err && <p className="err">{err}</p>}
+        {live && !here && <div className="callwait" style={{ pointerEvents: "none" }}><h2>Waiting for {name}…</h2><p className="muted">They’ll see you as soon as they join.</p></div>}
+        {live && <div className="calltop"><span className="pill">● {mm}{here ? ` · ${name}` : ""}</span></div>}
+        {live && (
+          <div className="callbar">
+            <button className={mic ? "" : "off"} title="Mute" onClick={() => { lp().setMicrophoneEnabled(!mic); setMic(!mic); }}>{mic ? "🎤" : "🔇"}</button>
+            <button className={cam ? "" : "off"} title="Camera" onClick={() => { lp().setCameraEnabled(!cam); setCam(!cam); }}>{cam ? "📷" : "🚫"}</button>
+            <button className={share ? "off" : ""} title="Share screen" onClick={async () => { try { await lp().setScreenShareEnabled(!share); setShare(!share); } catch {} }}>🖥</button>
+            <button className="end" title="End call" onClick={leave}>📞</button>
+          </div>
+        )}
       </div>
-      <div ref={remoteBox} />
-      <p className="muted" style={{ display: state === "live" ? "block" : "none" }}>{partner?.name || "Your partner"} appears above when they join. You:</p>
-      <div ref={localBox} style={{ maxWidth: 180 }} />
     </>
   );
 }

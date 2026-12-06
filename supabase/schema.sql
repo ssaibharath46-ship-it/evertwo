@@ -91,3 +91,9 @@ alter publication supabase_realtime add table locations;
 -- songs: dedication, favorite; now_playing; rps; this_or_that + has_tot().
 
 -- Batch 8 (already applied; migration "evertwo_signals"): table signals (hug/touch/miss) + RLS + realtime.
+
+-- Batch 9 (already applied; migration "evertwo_batch9_reels_stories_snaps"):
+-- storage bucket "media" (50 MB, images/video/audio) + policies; tables reels, reel_likes, reel_comments,
+-- stories (24h), snaps (path hidden, view_snap() RPC) with RLS.
+
+-- Voice messages (already applied; migration "evertwo_voice_messages"): alter table messages add column audio_path text;

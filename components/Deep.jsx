@@ -13,6 +13,10 @@ export function Chat({ me, partner }) {
   const [reply, setReply] = useState(null);
   const [pick, setPick] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [secs, setSecs] = useState(0);
+  const [aurls, setAurls] = useState({});
+  const recRef = useRef({ mr: null, chunks: [], cancel: false, timer: null });
   const end = useRef(null);
   const load = async () => {
     const { data } = await supabase.from("messages").select("*").order("created_at", { ascending: false }).limit(300);
@@ -21,6 +25,11 @@ export function Chat({ me, partner }) {
     if (imgs.length) {
       const { data: u } = await supabase.storage.from("photos").createSignedUrls(imgs.map((m) => m.image_path), 3600);
       setUrls(Object.fromEntries(imgs.map((m, i) => [m.id, u?.[i]?.signedUrl])));
+    }
+    const vox = rows.filter((m) => m.audio_path);
+    if (vox.length) {
+      const { data: u } = await supabase.storage.from("media").createSignedUrls(vox.map((m) => m.audio_path), 3600);
+      setAurls(Object.fromEntries(vox.map((m, i) => [m.id, u?.[i]?.signedUrl])));
     }
     if (rows.some((m) => m.sender_id !== me.id && !m.read_at)) supabase.rpc("mark_read");
   };
@@ -45,6 +54,29 @@ export function Chat({ me, partner }) {
     if (up.error) alert(up.error.message); else await send(null, path);
     setBusy(false);
   }
+  async function startRec() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const type = MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : MediaRecorder.isTypeSupported("audio/mp4") ? "audio/mp4" : "";
+      const r = recRef.current; r.chunks = []; r.cancel = false;
+      const mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined); r.mr = mr;
+      mr.ondataavailable = (e) => e.data.size && r.chunks.push(e.data);
+      mr.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop()); clearInterval(r.timer); setRecording(false);
+        if (r.cancel || !r.chunks.length) return;
+        const mime = (mr.mimeType || type || "audio/webm").split(";")[0], ext = mime.includes("mp4") ? "m4a" : "webm";
+        setBusy(true);
+        const path = `${me.couple_id}/voice-${Date.now()}.${ext}`;
+        const up = await supabase.storage.from("media").upload(path, new Blob(r.chunks, { type: mime }), { contentType: mime });
+        if (up.error) alert(up.error.message);
+        else await supabase.from("messages").insert({ body: "🎤 Voice message", couple_id: me.couple_id, sender_id: me.id, audio_path: path });
+        setBusy(false);
+      };
+      mr.start(); setSecs(0); setRecording(true);
+      r.timer = setInterval(() => setSecs((x) => { if (x >= 179) mr.state !== "inactive" && mr.stop(); return x + 1; }), 1000);
+    } catch { alert("Microphone permission is needed to record."); }
+  }
+  const stopRec = (cancel) => { const r = recRef.current; r.cancel = cancel; if (r.mr && r.mr.state !== "inactive") r.mr.stop(); };
   const byId = Object.fromEntries(msgs.map((m) => [m.id, m]));
   const lastMine = [...msgs].reverse().find((m) => m.sender_id === me.id);
   return (
@@ -56,23 +88,27 @@ export function Chat({ me, partner }) {
           <div key={m.id} className={"bub" + (mine ? " me" : "")}>
             {q && <div className="muted" style={{ borderLeft: "3px solid var(--accent)", paddingLeft: 8, marginBottom: 4 }}>{q.body.slice(0, 60)}</div>}
             {m.image_path && (urls[m.id] ? <img src={urls[m.id]} alt="" style={{ maxWidth: "100%", borderRadius: 12 }} /> : <span className="muted">Loading photo…</span>)}
-            {!m.image_path && <span style={{ whiteSpace: "pre-wrap" }}>{m.body}</span>}
+            {m.audio_path && (aurls[m.id] ? <audio controls preload="none" src={aurls[m.id]} style={{ width: 230, maxWidth: "100%" }} /> : <span className="muted">🎤 Loading voice…</span>)}
+            {!m.image_path && !m.audio_path && <span style={{ whiteSpace: "pre-wrap" }}>{m.body}</span>}
             {m.edited_at && <span className="muted"> (edited)</span>}
             {Object.keys(counts).length > 0 && <div>{Object.entries(counts).map(([e, n]) => <span key={e} style={{ marginRight: 6 }}>{e}{n > 1 ? n : ""}</span>)}</div>}
             <div className="muted" style={{ fontSize: 12 }}>
               {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}{mine && m.id === lastMine?.id && (m.read_at ? " · ✓✓ Seen" : " · ✓ Sent")}
               {" "}<a onClick={() => setPick(pick === m.id ? null : m.id)} style={{ cursor: "pointer" }}>☺</a>
               {" "}<a onClick={() => setReply(m)} style={{ cursor: "pointer" }}>↩</a>
-              {mine && !m.image_path && <> <a style={{ cursor: "pointer" }} onClick={async () => { const b = window.prompt("Edit message", m.body); if (b?.trim()) await supabase.from("messages").update({ body: b.trim(), edited_at: new Date().toISOString() }).eq("id", m.id); }}>✎</a></>}
+              {mine && !m.image_path && !m.audio_path && <> <a style={{ cursor: "pointer" }} onClick={async () => { const b = window.prompt("Edit message", m.body); if (b?.trim()) await supabase.from("messages").update({ body: b.trim(), edited_at: new Date().toISOString() }).eq("id", m.id); }}>✎</a></>}
               {mine && <> <a style={{ cursor: "pointer" }} onClick={() => window.confirm("Delete this message?") && supabase.from("messages").delete().eq("id", m.id)}>🗑</a></>}
             </div>
             {pick === m.id && <div>{EMO.map((e) => <button key={e} className="ghost" style={{ padding: "4px 8px" }} onClick={() => { supabase.rpc("react_message", { mid: m.id, emo: e }); setPick(null); }}>{e}</button>)}</div>}
           </div>);
       })}<div ref={end} /></div>
       {reply && <p className="muted">Replying to: {reply.body.slice(0, 50)} <a style={{ cursor: "pointer" }} onClick={() => setReply(null)}>✕</a></p>}
+      {recording && <div className="card row" style={{ justifyContent: "space-between" }}><span>🔴 Recording {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, "0")}</span>
+        <span className="row"><button className="ghost" onClick={() => stopRec(true)}>Cancel</button><button onClick={() => stopRec(false)}>Send ➤</button></span></div>}
       <form className="row" onSubmit={send}>
         <label className="ghost" style={{ cursor: "pointer", padding: "11px 14px", border: "1px solid var(--line)", borderRadius: 999 }}>📷<input type="file" accept="image/*" hidden onChange={attach} disabled={busy} /></label>
-        <input placeholder={busy ? "Sending photo…" : "Say something sweet…"} value={text} onChange={(e) => setText(e.target.value)} /><button>Send</button>
+        <button type="button" className="ghost" onClick={startRec} disabled={recording || busy} title="Voice message">🎤</button>
+        <input placeholder={busy ? "Sending…" : "Say something sweet…"} value={text} onChange={(e) => setText(e.target.value)} /><button>Send</button>
       </form>
     </>
   );
