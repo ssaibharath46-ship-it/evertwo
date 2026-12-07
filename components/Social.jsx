@@ -77,31 +77,83 @@ export function Reels({ me, partner }) {
 /* ---------- Stories (disappear after 24h) ---------- */
 export function Stories({ me, partner }) {
   const [list, setList] = useState([]), [urls, setUrls] = useState({}), [view, setView] = useState(null), [busy, setBusy] = useState(false), [cap, setCap] = useState(""), [err, setErr] = useState("");
+  const vref = useRef(null), streamRef = useRef(null), mrRef = useRef({ mr: null, chunks: [], timer: null });
+  const [cam, setCam] = useState(false), [camKey, setCamKey] = useState(0), [facing, setFacing] = useState("user"), [mode, setMode] = useState("video");
+  const [recording, setRecording] = useState(false), [secs, setSecs] = useState(0), [shot, setShot] = useState(null);
   async function load() {
     const { data } = await supabase.from("stories").select("*").order("created_at");
     const live = (data || []).filter((x) => new Date(x.expires_at) > new Date());
     setList(live); setUrls(await signed(live.map((x) => x.path)));
   }
   useEffect(() => { load(); }, []);
-  async function add(e) {
-    const f = e.target.files?.[0]; e.target.value = ""; if (!f) return;
+  function stopCam() { clearInterval(mrRef.current.timer); streamRef.current?.getTracks().forEach((t) => t.stop()); streamRef.current = null; setCam(false); setRecording(false); }
+  async function startCam(f = facing, m = mode) {
+    stopCam(); setErr("");
+    try {
+      const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: f }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: m === "video" });
+      streamRef.current = st; setShot(null); setCam(true); setCamKey((k) => k + 1);
+    } catch { setErr(m === "video" ? "Camera and microphone permission are needed to record. Allow them in your browser’s site settings." : "Camera permission is needed. Allow it in your browser’s site settings."); }
+  }
+  useEffect(() => () => stopCam(), []);
+  useEffect(() => { const v = vref.current, st = streamRef.current; if (cam && v && st) { v.srcObject = st; v.muted = true; v.play().catch(() => {}); } }, [camKey]);
+  async function flip() {
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
+    if (devs.length < 2) return setErr("This device has only one camera to switch to.");
+    const f = facing === "user" ? "environment" : "user"; setFacing(f); startCam(f, mode);
+  }
+  function switchMode(m) { setMode(m); startCam(facing, m); }
+  function snapPhoto() {
+    const v = vref.current; if (!v || !v.videoWidth) return;
+    const c = document.createElement("canvas"); c.width = v.videoWidth; c.height = v.videoHeight;
+    const x = c.getContext("2d"); if (facing === "user") { x.translate(c.width, 0); x.scale(-1, 1); }
+    x.drawImage(v, 0, 0);
+    c.toBlob((b) => { setShot({ url: URL.createObjectURL(b), blob: b, kind: "image", mime: "image/jpeg" }); stopCam(); }, "image/jpeg", 0.85);
+  }
+  function startRec() {
+    const st = streamRef.current; if (!st) return;
+    const type = ["video/webm;codecs=vp8,opus", "video/webm", "video/mp4"].find((t) => MediaRecorder.isTypeSupported(t)) || "";
+    const r = mrRef.current; r.chunks = [];
+    const mr = new MediaRecorder(st, { ...(type ? { mimeType: type } : {}), videoBitsPerSecond: 1500000, audioBitsPerSecond: 64000 }); r.mr = mr;
+    mr.ondataavailable = (e) => e.data.size && r.chunks.push(e.data);
+    mr.onstop = () => {
+      clearInterval(r.timer);
+      const mime = (mr.mimeType || type || "video/webm").split(";")[0], blob = new Blob(r.chunks, { type: mime });
+      setShot({ url: URL.createObjectURL(blob), blob, kind: "video", mime }); stopCam();
+    };
+    mr.start(); setRecording(true); setSecs(0);
+    r.timer = setInterval(() => setSecs((x) => { if (x >= 59 && mr.state !== "inactive") mr.stop(); return x + 1; }), 1000);
+  }
+  const stopRec = () => { const mr = mrRef.current.mr; if (mr && mr.state !== "inactive") mr.stop(); };
+  async function post(file, kind) {
     setBusy(true); setErr("");
-    try { const path = await uploadMedia(me, "story", f); const { error } = await supabase.from("stories").insert({ couple_id: me.couple_id, author_id: me.id, path, kind: f.type.startsWith("video") ? "video" : "image", caption: cap || null }); if (error) throw error; setCap(""); }
+    try { const path = await uploadMedia(me, "story", file); const { error } = await supabase.from("stories").insert({ couple_id: me.couple_id, author_id: me.id, path, kind, caption: cap || null }); if (error) throw error; setCap(""); setShot(null); }
     catch (x) { setErr(x.message); }
     setBusy(false); load();
   }
+  const postShot = () => post(new File([shot.blob], "story." + (shot.mime.includes("mp4") ? "mp4" : shot.kind === "image" ? "jpg" : "webm"), { type: shot.mime }), shot.kind);
+  const addFile = (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) post(f, f.type.startsWith("video") ? "video" : "image"); };
   const by = (id) => list.filter((s) => s.author_id === id);
-  const ring = (id, name, c) => by(id).length > 0 && (
+  const ring = (id, name) => by(id).length > 0 && (
     <div style={{ textAlign: "center", cursor: "pointer" }} onClick={() => setView({ items: by(id), i: 0 })}>
-      <div className="avatar" style={{ outline: "3px solid #E0209B", outlineOffset: 3, ...(c ? {} : {}) }} >{ini(name)}</div><div className="muted">{id === me.id ? "Your story" : name}</div></div>);
+      <div className="avatar" style={{ outline: "3px solid #E0209B", outlineOffset: 3 }}>{ini(name)}</div><div className="muted">{id === me.id ? "Your story" : name}</div></div>);
   const cur = view && view.items[view.i];
   return (
     <>
-      <div className="card"><h2>Stories ⭕</h2><p className="muted">Photos and videos that disappear after 24 hours.</p>
-        <input placeholder="Caption (optional)" value={cap} onChange={(e) => setCap(e.target.value)} />
-        <input type="file" accept="image/*,video/*" onChange={add} disabled={busy} />{busy && <p className="muted">Posting…</p>}{err && <p className="err">{err}</p>}</div>
+      <div className="card"><h2>Stories ⭕</h2><p className="muted">Photos and videos (up to 60 seconds) that are deleted automatically after 24 hours.</p>
+        {!cam && !shot && <><button style={{ width: "100%" }} onClick={() => startCam()}>🎥 Open camera</button>
+          <p className="muted" style={{ margin: "10px 0 2px" }}>or choose a file</p><input type="file" accept="image/*,video/*" onChange={addFile} disabled={busy} /></>}
+        {cam && <div className="snapstage"><video ref={vref} playsInline muted className={facing === "user" ? "mirror" : ""} />
+          {recording && <div className="calltop"><span className="pill">🔴 {String(Math.floor(secs / 60)).padStart(2, "0")}:{String(secs % 60).padStart(2, "0")} / 01:00</span></div>}
+          {!recording && <div className="modebar"><button className={mode === "photo" ? "" : "ghost"} onClick={() => switchMode("photo")}>Photo</button><button className={mode === "video" ? "" : "ghost"} onClick={() => switchMode("video")}>Video</button></div>}
+          <div className="snapbar"><button className="ghost" onClick={stopCam} disabled={recording}>✕</button>
+            {mode === "photo" ? <button className="shutter" onClick={snapPhoto} aria-label="Take photo" /> : recording ? <button className="shutter rec" onClick={stopRec} aria-label="Stop recording" /> : <button className="shutter redbtn" onClick={startRec} aria-label="Start recording" />}
+            <button className="ghost" onClick={flip} disabled={recording}>🔄</button></div></div>}
+        {shot && <>{shot.kind === "video" ? <video src={shot.url} controls playsInline loop autoPlay muted className="snapprev" /> : <img src={shot.url} alt="" className="snapprev" />}
+          <input placeholder="Add a caption (optional)" value={cap} onChange={(e) => setCap(e.target.value)} />
+          <div className="row"><button className="ghost" onClick={() => { setShot(null); startCam(); }}>Retake</button><button style={{ flex: 1 }} onClick={postShot} disabled={busy}>{busy ? "Posting…" : "Post story ➤"}</button></div></>}
+        {err && <p className="err">{err}</p>}</div>
       <div className="row" style={{ gap: 18, margin: "6px 0 14px" }}>{ring(me.id, me.name)}{partner && ring(partner.id, partner.name)}{!list.length && <p className="muted">No stories right now.</p>}</div>
-      {by(me.id).map((s) => <div className="card row" key={s.id}><span style={{ flex: 1 }}>{s.kind === "video" ? "🎞" : "🖼"} {s.caption || "Your story"}<br /><span className="muted">expires {new Date(s.expires_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span></span>
+      {by(me.id).map((s) => <div className="card row" key={s.id}><span style={{ flex: 1 }}>{s.kind === "video" ? "🎞" : "🖼"} {s.caption || "Your story"}<br /><span className="muted">deleted automatically {new Date(s.expires_at).toLocaleString([], { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" })}</span></span>
         <button className="ghost" onClick={async () => { await supabase.storage.from("media").remove([s.path]); await supabase.from("stories").delete().eq("id", s.id); load(); }}>🗑</button></div>)}
       {cur && <div className="toast" style={{ background: "rgba(0,0,0,.92)" }} onClick={() => setView(view.i + 1 < view.items.length ? { ...view, i: view.i + 1 } : null)}>
         <div style={{ background: "none", border: 0, padding: 0, maxWidth: "94vw" }}>
@@ -161,10 +213,11 @@ export function Snaps({ me, partner }) {
   const days = {}; list.forEach((s) => { const d = new Date(s.created_at).toLocaleDateString("en-CA"); (days[d] ||= new Set()).add(s.sender_id); });
   let streak = 0; const d = new Date(); if (!days[d.toLocaleDateString("en-CA")]?.has(me.id) || days[d.toLocaleDateString("en-CA")].size < 2) d.setDate(d.getDate() - 1);
   while (days[d.toLocaleDateString("en-CA")]?.size >= 2) { streak++; d.setDate(d.getDate() - 1); }
-  const inbox = list.filter((s) => s.sender_id !== me.id && !s.viewed_at), sent = list.filter((s) => s.sender_id === me.id).slice(0, 8);
+  const fresh = (s) => Date.now() - new Date(s.created_at) < 864e5;
+  const inbox = list.filter((s) => s.sender_id !== me.id && !s.viewed_at && fresh(s)), sent = list.filter((s) => s.sender_id === me.id).slice(0, 8);
   return (
     <>
-      <div className="card"><h2>Snaps 👻 <span className="pill">🔥 {streak} day streak</span></h2><p className="muted">Open the camera, tap the button, done. Your partner can open it once, then it’s gone. Snap every day to build your streak.</p>
+      <div className="card"><h2>Snaps 👻 <span className="pill">🔥 {streak} day streak</span></h2><p className="muted">Open the camera, tap the button, done. Your partner can open it once, then it’s gone. Unopened snaps are deleted after 24 hours. Snap every day to build your streak.</p>
         {!cam && !shot && <button style={{ width: "100%" }} onClick={() => startCam()} disabled={!partner}>📸 Open camera</button>}
         {cam && <div className="snapstage"><video ref={vref} playsInline muted className={facing === "user" ? "mirror" : ""} />
           <div className="snapbar"><button className="ghost" onClick={stopCam}>✕</button><button className="shutter" onClick={capture} aria-label="Take snap" /><button className="ghost" onClick={flip}>🔄</button></div></div>}
@@ -174,7 +227,7 @@ export function Snaps({ me, partner }) {
       <h3>From {partner?.name || "your partner"}</h3>
       {inbox.length ? inbox.map((s) => <div className="card row" key={s.id}><span style={{ flex: 1 }}>📸 New snap · <span className="muted">{new Date(s.created_at).toLocaleString()}</span></span><button onClick={() => open(s)}>Open</button></div>) : <p className="muted">No new snaps.</p>}
       <h3>Sent</h3>
-      {sent.map((s) => <p key={s.id} className="muted">📤 {new Date(s.created_at).toLocaleString()} · {s.viewed_at ? "Opened ✓" : "Delivered"}</p>)}
+      {sent.map((s) => <p key={s.id} className="muted">📤 {new Date(s.created_at).toLocaleString()} · {s.viewed_at ? "Opened ✓" : fresh(s) ? "Delivered" : "Expired"}</p>)}
       {show && <div className="toast" style={{ background: "rgba(0,0,0,.95)" }} onClick={close}><div style={{ background: "none", border: 0, padding: 0 }}>
         <img src={show.url} alt="" style={{ maxWidth: "94vw", maxHeight: "74vh", borderRadius: 18 }} />{show.caption && <h2>{show.caption}</h2>}<p className="muted">Closes in {show.left}s · tap to close</p></div></div>}
     </>

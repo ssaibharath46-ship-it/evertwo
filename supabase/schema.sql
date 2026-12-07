@@ -105,3 +105,7 @@ alter publication supabase_realtime add table locations;
 -- Storage quota & cleanup (already applied; migration "evertwo_storage_quota_cleanup"):
 -- couple_quota_bytes() = 500 MB per couple (edit the number to change), couple_media_bytes(), my_media_items(),
 -- my_storage_summary(), delete_my_media(); storage upload policies refuse uploads once over quota.
+
+-- Auto-expiry (already applied; migration "evertwo_auto_expire_cron" + edge function "cleanup-expired"):
+-- pg_cron runs every 15 min and calls the edge function, which deletes expired story/snap FILES from storage.
+-- Source of the edge function is in supabase/functions/cleanup-expired/index.ts
