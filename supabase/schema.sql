@@ -101,3 +101,7 @@ alter publication supabase_realtime add table locations;
 -- Delete for me / everyone (already applied; migration "evertwo_delete_for_me_everyone"):
 -- messages.deleted_for uuid[], messages.deleted_at, function delete_message(mid, everyone).
 -- (Settings hub uses only existing tables; preferences are stored in the browser.)
+
+-- Storage quota & cleanup (already applied; migration "evertwo_storage_quota_cleanup"):
+-- couple_quota_bytes() = 500 MB per couple (edit the number to change), couple_media_bytes(), my_media_items(),
+-- my_storage_summary(), delete_my_media(); storage upload policies refuse uploads once over quota.

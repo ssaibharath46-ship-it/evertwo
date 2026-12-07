@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { supabase } from "../lib/supabase";
+import { supabase, friendlyErr } from "../lib/supabase";
 import { Games as Classic } from "./Extras";
 
 const EMO = ["❤️", "😂", "😍", "👍", "😮", "😢"];
@@ -46,7 +46,7 @@ export function Chat({ me, partner }) {
     setBusy(true);
     const path = `${me.couple_id}/chat-${Date.now()}-${f.name.replace(/[^\w.-]/g, "_")}`;
     const up = await supabase.storage.from("photos").upload(path, f, { contentType: f.type });
-    if (up.error) alert(up.error.message); else await send(null, path);
+    if (up.error) alert(friendlyErr(up.error.message)); else await send(null, path);
     setBusy(false);
   }
   async function startRec() {
@@ -63,7 +63,7 @@ export function Chat({ me, partner }) {
         setBusy(true);
         const path = `${me.couple_id}/voice-${Date.now()}.${ext}`;
         const up = await supabase.storage.from("media").upload(path, new Blob(r.chunks, { type: mime }), { contentType: mime });
-        if (up.error) alert(up.error.message);
+        if (up.error) alert(friendlyErr(up.error.message));
         else await supabase.from("messages").insert({ body: "🎤 Voice message", couple_id: me.couple_id, sender_id: me.id, audio_path: path });
         setBusy(false);
       };

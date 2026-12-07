@@ -165,3 +165,7 @@ button.ghost{background:var(--card)}
 .shutter{width:72px;height:72px;border-radius:50%;padding:0;background:#fff;border:5px solid rgba(255,255,255,.45);box-shadow:0 0 0 3px rgba(0,0,0,.25)}
 .shutter:active{transform:scale(.88)}
 .snapprev{width:100%;border-radius:20px;margin:6px 0;max-height:60vh;object-fit:cover}
+.usebar{height:10px;border-radius:8px;background:var(--card2);overflow:hidden;margin:8px 0}
+.usebar i{display:block;height:100%;border-radius:8px;transition:width .6s ease}
+.warn{border-color:rgba(245,158,11,.5);background:rgba(245,158,11,.1);cursor:pointer}
+.delbar{position:sticky;bottom:90px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;margin-top:10px;border-radius:18px;background:rgba(30,6,22,.96);border:1px solid var(--line);backdrop-filter:blur(12px);z-index:6}

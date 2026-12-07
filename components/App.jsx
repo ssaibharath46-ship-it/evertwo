@@ -213,10 +213,12 @@ function Home({ me, partner, setTab }) {
   const [hugs, setHugs] = useState(0);
   const [sent, setSent] = useState("");
   const [burst, setBurst] = useState(null);
+  const [store, setStore] = useState(null);
   useEffect(() => {
     supabase.from("couples").select("anniversary").eq("id", me.couple_id).single().then(({ data }) => setAnn(data?.anniversary || ""));
     supabase.from("events").select("*").gte("starts_on", new Date().toLocaleDateString("en-CA")).order("starts_on").limit(3).then(({ data }) => setEvents(data || []));
     supabase.from("signals").select("id", { count: "exact", head: true }).eq("kind", "hug").then((r) => setHugs(r.count || 0));
+    supabase.rpc("my_storage_summary").then(({ data }) => setStore(data));
     const load = () => supabase.from("moods").select("*").then(({ data }) => setMoods(Object.fromEntries((data || []).map((m) => [m.user_id, m.mood]))));
     load();
     const ch = supabase.channel("moods").on("postgres_changes", { event: "*", schema: "public", table: "moods" }, load).subscribe();
@@ -238,6 +240,7 @@ function Home({ me, partner, setTab }) {
   const ini = (n) => (n || "?").trim().charAt(0).toUpperCase();
   return (
     <div className="home">
+      {store && store.media / store.quota >= 0.9 && <div className="card warn" onClick={() => setTab("settings")}>⚠️ Storage {store.media >= store.quota ? "is full — uploads are blocked" : "is almost full"} ({Math.round((store.media / store.quota) * 100)}%). Tap to clean up in Settings › Storage &amp; Data.</div>}
       <div className="card hero">
         <div className="floaty">{[8, 22, 36, 52, 66, 80, 92].map((l, i) => <span key={i} className="fh" style={{ left: l + "%", animationDelay: i * 0.9 + "s", fontSize: 12 + (i % 3) * 6 }}>♥</span>)}</div>
         {burst && <div className="burst">{burst}</div>}

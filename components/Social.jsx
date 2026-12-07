@@ -1,13 +1,13 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { supabase } from "../lib/supabase";
+import { supabase, friendlyErr } from "../lib/supabase";
 
 const MAX = 50 * 1024 * 1024;
 async function uploadMedia(me, folder, file) {
   if (file.size > MAX) throw new Error("File is too big (max 50 MB).");
   const path = `${me.couple_id}/${folder}-${Date.now()}-${file.name.replace(/[^\w.-]/g, "_")}`;
   const { error } = await supabase.storage.from("media").upload(path, file, { contentType: file.type });
-  if (error) throw error;
+  if (error) throw new Error(friendlyErr(error.message));
   return path;
 }
 async function signed(paths, secs = 3600) {
@@ -79,7 +79,8 @@ export function Stories({ me, partner }) {
   const [list, setList] = useState([]), [urls, setUrls] = useState({}), [view, setView] = useState(null), [busy, setBusy] = useState(false), [cap, setCap] = useState(""), [err, setErr] = useState("");
   async function load() {
     const { data } = await supabase.from("stories").select("*").order("created_at");
-    setList(data || []); setUrls(await signed((data || []).map((x) => x.path)));
+    const live = (data || []).filter((x) => new Date(x.expires_at) > new Date());
+    setList(live); setUrls(await signed(live.map((x) => x.path)));
   }
   useEffect(() => { load(); }, []);
   async function add(e) {

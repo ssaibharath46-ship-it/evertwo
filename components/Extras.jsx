@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { supabase } from "../lib/supabase";
+import { supabase, friendlyErr } from "../lib/supabase";
 
 /* ---------- Photos ---------- */
 export function Photos({ me }) {
@@ -22,7 +22,7 @@ export function Photos({ me }) {
     setBusy(true); setErr("");
     const path = `${me.couple_id}/${Date.now()}-${f.name.replace(/[^\w.-]/g, "_")}`;
     const up = await supabase.storage.from("photos").upload(path, f, { contentType: f.type });
-    if (up.error) setErr(up.error.message);
+    if (up.error) setErr(friendlyErr(up.error.message));
     else {
       const ins = await supabase.from("photos").insert({ couple_id: me.couple_id, uploader_id: me.id, path, caption: cap || null });
       if (ins.error) setErr(ins.error.message); else setCap("");

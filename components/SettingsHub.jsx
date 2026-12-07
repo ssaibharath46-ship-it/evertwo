@@ -70,6 +70,63 @@ export function Settings({ me, partner, onChange }) {
   );
 }
 
+const fmt = (b) => (b >= 1073741824 ? (b / 1073741824).toFixed(2) + " GB" : b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB");
+const catOf = (p) => { const f = p.split("/").pop(); return f.startsWith("reel-") ? ["🎬", "Reels"] : f.startsWith("story-") ? ["⭕", "Stories"] : f.startsWith("snap-") ? ["👻", "Snaps"] : f.startsWith("voice-") ? ["🎤", "Voice messages"] : f.startsWith("chat-") ? ["💬", "Chat photos"] : ["📷", "Gallery photos"]; };
+
+function StorageManager({ me, exportData }) {
+  const [sum, setSum] = useState(null), [items, setItems] = useState([]), [sel, setSel] = useState({}), [busy, setBusy] = useState(false), [msg, setMsg] = useState("");
+  async function load() {
+    const { data: ex } = await supabase.from("stories").select("id,path").eq("author_id", me.id).lt("expires_at", new Date().toISOString());
+    if (ex?.length) { await supabase.storage.from("media").remove(ex.map((x) => x.path)); await supabase.from("stories").delete().in("id", ex.map((x) => x.id)); }
+    const [s, i] = await Promise.all([supabase.rpc("my_storage_summary"), supabase.rpc("my_media_items")]);
+    setSum(s.data); setItems(i.data || []); setSel({});
+  }
+  useEffect(() => { load(); }, []);
+  if (!sum) return <p className="muted">Calculating…</p>;
+  const pct = Math.min(100, (sum.media / sum.quota) * 100), color = pct >= 90 ? "#ef4444" : pct >= 70 ? "#f59e0b" : "#10b981";
+  const cats = {}; items.forEach((x) => { const [ic, lb] = catOf(x.path); (cats[lb] ||= { ic, lb, bytes: 0, files: 0, mine: 0 }); cats[lb].bytes += x.bytes; cats[lb].files++; if (x.mine) cats[lb].mine += x.bytes; });
+  const chosen = items.filter((x) => sel[x.path]), total = chosen.reduce((a, x) => a + x.bytes, 0);
+  const pickCat = (lb) => { const o = {}; items.forEach((x) => { if (x.mine && catOf(x.path)[1] === lb) o[x.path] = true; }); setSel(o); };
+  const pickBig = () => { const o = {}; items.filter((x) => x.mine).slice(0, 5).forEach((x) => (o[x.path] = true)); setSel(o); };
+  async function delSel() {
+    if (!chosen.length || !window.confirm(`Delete ${chosen.length} file(s) and free ${fmt(total)}? This can’t be undone.`)) return;
+    setBusy(true); let ok = 0;
+    for (const x of chosen) {
+      const { error } = await supabase.rpc("delete_my_media", { p: x.path });
+      if (error) { setMsg(error.message); continue; }
+      await supabase.storage.from(x.bucket).remove([x.path]); ok++;
+    }
+    setBusy(false); setMsg(`Deleted ${ok} file(s).`); load();
+  }
+  return (
+    <>
+      <div className="card">
+        <h2>Couple storage</h2>
+        <p><b>{fmt(sum.media)}</b> of {fmt(sum.quota)} used <span className="muted">· shared by both of you</span></p>
+        <div className="usebar"><i style={{ width: pct + "%", background: color }} /></div>
+        {pct >= 100 && <p className="err">Storage full — new uploads are blocked. Delete files below to free up space.</p>}
+        {pct >= 90 && pct < 100 && <p style={{ color: "#fbbf24" }}>Almost full. Clean up a few big files to keep sharing photos and videos.</p>}
+        {pct >= 70 && <button className="ghost" onClick={pickBig}>✨ Suggest: my 5 largest files</button>}
+      </div>
+      <h3>By category</h3>
+      <div className="slist">{Object.values(cats).sort((a, b) => b.bytes - a.bytes).map((c) => (
+        <div className="srow" key={c.lb}><span className="sico">{c.ic}</span><span className="stxt"><b>{c.lb}</b><small>{c.files} file(s){c.mine ? ` · yours: ${fmt(c.mine)}` : ""}</small></span><span className="sval">{fmt(c.bytes)}</span>
+          {c.mine > 0 && <button className="ghost" style={{ padding: "6px 12px" }} onClick={() => pickCat(c.lb)}>Select mine</button>}</div>))}
+        {!items.length && <p className="muted" style={{ padding: 14 }}>No photos, videos or voice files yet.</p>}</div>
+      <h3>Largest files</h3>
+      <div className="slist">{items.slice(0, 40).map((x) => { const [ic, lb] = catOf(x.path); return (
+        <label className="srow" key={x.path} style={{ opacity: x.mine ? 1 : 0.55, cursor: x.mine ? "pointer" : "default" }}>
+          <input type="checkbox" style={{ width: 20, height: 20 }} disabled={!x.mine} checked={!!sel[x.path]} onChange={(e) => setSel({ ...sel, [x.path]: e.target.checked })} />
+          <span className="stxt"><b>{ic} {lb}</b><small>{new Date(x.created_at).toLocaleDateString()} · {x.mine ? "yours" : "your partner’s (they can delete it)"}</small></span><span className="sval">{fmt(x.bytes)}</span></label>); })}</div>
+      {chosen.length > 0 && <div className="delbar"><span>{chosen.length} selected · frees {fmt(total)}</span><button className="danger" onClick={delSel} disabled={busy}>{busy ? "Deleting…" : "🗑 Delete"}</button></div>}
+      {msg && <p className="muted">{msg}</p>}
+      <h3>Text data (not counted in your limit)</h3>
+      <div className="card">{Object.entries(sum.text).map(([k, v]) => <p key={k} className="row" style={{ justifyContent: "space-between" }}><span>{k}</span><b>{fmt(v)}</b></p>)}</div>
+      <div className="card"><h2>Backup</h2><p className="muted">Download your text data (chat, memories, notes, plans, money, journal) as a file.</p><button onClick={exportData}>Download my data</button></div>
+    </>
+  );
+}
+
 function Sub({ k, back, me, partner, onChange, email, couple, re }) {
   const [msg, setMsg] = useState(""), [name, setName] = useState(me.name), [pw, setPw] = useState(""), [pin, setPin] = useState(""), [ann, setAnn] = useState(couple?.anniversary || ""), [faq, setFaq] = useState(null), [stats, setStats] = useState(null);
   const titles = { profile: "Profile", partner: "Partner Connection", notif: "Notifications", look: "Appearance", chat: "Chat & Media", ai: "Twin AI", privacy: "Privacy & Security", storage: "Storage & Data", help: "Customer Care & Help", info: "App Info" };
@@ -117,8 +174,7 @@ function Sub({ k, back, me, partner, onChange, email, couple, re }) {
         <div className="card"><h2>Password</h2><input type="password" minLength={6} placeholder="New password" value={pw} onChange={(e) => setPw(e.target.value)} />
           <button onClick={async () => { const { error } = await supabase.auth.updateUser({ password: pw }); ok(error); setPw(""); }}>Change password</button></div>
         <div className="card"><h2>Sessions</h2><button className="ghost" onClick={() => supabase.auth.signOut({ scope: "global" })}>Sign out of all devices</button></div></>}
-      {k === "storage" && <><div className="card"><h2>What’s stored</h2>{stats ? stats.map(([t, n]) => <p key={t} className="row" style={{ justifyContent: "space-between" }}><span>{t.replace("_", " ")}</span><b>{n}</b></p>) : <p className="muted">Counting…</p>}</div>
-        <div className="card"><h2>Backup</h2><p className="muted">Download your text data (chat, memories, notes, plans, money, journal) as a file.</p><button onClick={exportData}>Download my data</button></div></>}
+      {k === "storage" && <StorageManager me={me} exportData={exportData} />}
       {k === "help" && <><div className="card">{FAQ.map(([qq, a], i) => <div key={i} style={{ padding: "8px 0", borderBottom: "1px solid var(--line)" }}><b style={{ cursor: "pointer" }} onClick={() => setFaq(faq === i ? null : i)}>{faq === i ? "▾" : "▸"} {qq}</b>{faq === i && <p className="muted">{a}</p>}</div>)}</div>
         <div className="card"><h2>Contact</h2><p className="muted">Questions or problems? Email the app owner and include a screenshot.</p><a href={"mailto:" + email}><button className="ghost">✉️ Write to support</button></a></div></>}
       {k === "info" && <div className="card"><h2>Evertwo</h2><p>Version 1.0</p><p className="muted">A private space for two. Built with Next.js, Supabase, LiveKit, MapTiler and OpenAI. Your data is visible only to you and your partner; Vault notes are encrypted on your device.</p></div>}
