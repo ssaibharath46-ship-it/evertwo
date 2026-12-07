@@ -109,3 +109,6 @@ alter publication supabase_realtime add table locations;
 -- Auto-expiry (already applied; migration "evertwo_auto_expire_cron" + edge function "cleanup-expired"):
 -- pg_cron runs every 15 min and calls the edge function, which deletes expired story/snap FILES from storage.
 -- Source of the edge function is in supabase/functions/cleanup-expired/index.ts
+
+-- Phone numbers & connect-by-number (already applied; migration "evertwo_phone_pairing"):
+-- profiles.phone (unique), new handle_new_user(), pair_requests + request_pair()/my_pair_requests()/respond_pair().

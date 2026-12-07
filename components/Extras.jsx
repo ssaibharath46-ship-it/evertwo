@@ -330,3 +330,73 @@ export function GlobeView({ me, partner }) {
     </>
   );
 }
+
+/* ---------- Sign-up helpers: vault PIN, connect by mobile number, complete profile ---------- */
+export async function setupVault(userId, pin) {
+  const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
+  const k = await deriveKey(pin, salt);
+  const { error } = await supabase.from("vault_keys").insert({ user_id: userId, salt, verifier: await enc(k, "evertwo-ok") });
+  return error;
+}
+
+export function PairByPhone({ onDone }) {
+  const [phone, setPhone] = useState(""), [reqs, setReqs] = useState([]), [msg, setMsg] = useState(""), [busy, setBusy] = useState(false);
+  const load = () => supabase.rpc("my_pair_requests").then(({ data }) => setReqs(data || []));
+  useEffect(() => { load(); }, []);
+  async function send(e) {
+    e.preventDefault(); setBusy(true); setMsg("");
+    const { error } = await supabase.rpc("request_pair", { p: phone });
+    setBusy(false); setMsg(error ? error.message : "Request sent ✓ — ask your partner to open Evertwo and accept it.");
+    if (!error) setPhone("");
+  }
+  async function answer(r, accept) {
+    const { error } = await supabase.rpc("respond_pair", { rid: r.id, accept });
+    if (error) setMsg(error.message); else { load(); if (accept) onDone?.(); }
+  }
+  return (
+    <>
+      {reqs.map((r) => (
+        <div className="card" key={r.id}><p>💌 <b>{r.from_name}</b> wants to connect with you.</p>
+          <div className="row"><button onClick={() => answer(r, true)}>Accept</button><button className="ghost" onClick={() => answer(r, false)}>Decline</button></div></div>
+      ))}
+      <form className="card" onSubmit={send}>
+        <p>Or connect with your partner’s mobile number.</p>
+        <p className="muted">They must already have an Evertwo account with that number, and they have to accept your request.</p>
+        <input type="tel" placeholder="+91 98765 43210" value={phone} onChange={(e) => setPhone(e.target.value)} required />
+        <div className="row"><button disabled={busy}>Send request</button><button type="button" className="ghost" onClick={load}>Check requests</button></div>
+        {msg && <p className={msg.includes("✓") ? "muted" : "err"}>{msg}</p>}
+      </form>
+    </>
+  );
+}
+
+export function CompleteProfile({ me, onDone, onSkip }) {
+  const [phone, setPhone] = useState(""), [pin, setPin] = useState(""), [msg, setMsg] = useState(""), [busy, setBusy] = useState(false);
+  async function save(e) {
+    e.preventDefault(); setMsg("");
+    const digits = phone.replace(/\D/g, "");
+    if (digits.length < 8 || digits.length > 15) return setMsg("Enter a valid mobile number with country code.");
+    if (pin && !/^\d{4,8}$/.test(pin)) return setMsg("Vault PIN must be 4–8 digits.");
+    setBusy(true);
+    const { error } = await supabase.from("profiles").update({ phone: phone.replace(/[^\d+]/g, "") }).eq("id", me.id);
+    if (error) { setBusy(false); return setMsg(/duplicate|unique/i.test(error.message) ? "That number is already used by another account." : error.message); }
+    if (pin) {
+      const { data } = await supabase.from("vault_keys").select("user_id").maybeSingle();
+      if (!data) { const e2 = await setupVault(me.id, pin); if (e2) setMsg(e2.message); }
+    }
+    setBusy(false); onDone();
+  }
+  return (
+    <div className="wrap" style={{ paddingTop: 40 }}>
+      <h1 className="display" style={{ fontSize: 30 }}>One more <em>step</em></h1>
+      <p className="muted">Add your mobile number so your partner can find you, and set a secret Vault PIN.</p>
+      <form className="card" onSubmit={save}>
+        <input type="tel" placeholder="Mobile number, e.g. +91 98765 43210" value={phone} onChange={(e) => setPhone(e.target.value)} required />
+        <input type="password" inputMode="numeric" placeholder="Secret Vault PIN (4–8 digits, optional)" value={pin} onChange={(e) => setPin(e.target.value)} />
+        <p className="muted">The Vault PIN locks your private notes. If you forget it, they can’t be recovered.</p>
+        {msg && <p className="err">{msg}</p>}
+        <div className="row"><button disabled={busy} style={{ flex: 1 }}>{busy ? "Saving…" : "Save & continue"}</button><button type="button" className="ghost" onClick={onSkip}>Later</button></div>
+      </form>
+    </div>
+  );
+}

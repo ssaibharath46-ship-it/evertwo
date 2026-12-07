@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
+import { PairByPhone } from "./Extras";
 
 export const getPref = (k, d) => { try { const v = JSON.parse(localStorage.getItem("ev_" + k)); return v ?? d; } catch { return d; } };
 export const setPref = (k, v) => { try { localStorage.setItem("ev_" + k, JSON.stringify(v)); } catch {} applyPrefs(); };
@@ -128,7 +129,7 @@ function StorageManager({ me, exportData }) {
 }
 
 function Sub({ k, back, me, partner, onChange, email, couple, re }) {
-  const [msg, setMsg] = useState(""), [name, setName] = useState(me.name), [pw, setPw] = useState(""), [pin, setPin] = useState(""), [ann, setAnn] = useState(couple?.anniversary || ""), [faq, setFaq] = useState(null), [stats, setStats] = useState(null);
+  const [msg, setMsg] = useState(""), [name, setName] = useState(me.name), [phone, setPhone] = useState(me.phone || ""), [pw, setPw] = useState(""), [pin, setPin] = useState(""), [ann, setAnn] = useState(couple?.anniversary || ""), [faq, setFaq] = useState(null), [stats, setStats] = useState(null);
   const titles = { profile: "Profile", partner: "Partner Connection", notif: "Notifications", look: "Appearance", chat: "Chat & Media", ai: "Twin AI", privacy: "Privacy & Security", storage: "Storage & Data", help: "Customer Care & Help", info: "App Info" };
   useEffect(() => {
     if (k !== "storage") return;
@@ -148,11 +149,14 @@ function Sub({ k, back, me, partner, onChange, email, couple, re }) {
       {k === "profile" && <div className="card">
         <p className="muted">{email}</p><input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} />
         <button onClick={async () => { const { error } = await supabase.from("profiles").update({ name: name.trim() }).eq("id", me.id); ok(error); onChange(); }}>Save name</button>
+        <p className="muted" style={{ marginTop: 14 }}>Mobile number (so your partner can find you)</p><input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+91 98765 43210" />
+        <button onClick={async () => { const { error } = await supabase.from("profiles").update({ phone: phone.replace(/[^\d+]/g, "") || null }).eq("id", me.id); ok(error && /duplicate|unique/i.test(error.message) ? { message: "That number is already used by another account." } : error); onChange(); }}>Save number</button>
         <p className="muted" style={{ marginTop: 14 }}>Anniversary</p><input type="date" value={ann} onChange={(e) => setAnn(e.target.value)} />
         <button onClick={async () => { const { error } = await supabase.from("couples").update({ anniversary: ann || null }).eq("id", me.couple_id); ok(error); }}>Save date</button></div>}
       {k === "partner" && <div className="card"><p>{partner ? <>Connected with <b>{partner.name}</b> ❤️</> : "Your partner hasn’t joined yet."}</p>
         <p className="muted">Invite code</p><h2>{couple?.invite_code}</h2><button className="ghost" onClick={() => navigator.clipboard?.writeText(couple?.invite_code || "")}>Copy code</button>
         <hr style={{ borderColor: "var(--line)", margin: "16px 0" }} /><button className="danger" onClick={leave}>Leave couple</button></div>}
+      {k === "partner" && !partner && <PairByPhone onDone={onChange} />}
       {k === "notif" && <div className="card">
         <Toggle label="Alerts for hugs, messages and snaps" hint="Shown while Evertwo is open in a browser tab" on={getPref("notif", false)} onChange={async (v) => { if (v && "Notification" in window && Notification.permission !== "granted") await Notification.requestPermission(); setPref("notif", v); re(); setMsg("Notification permission: " + (typeof Notification !== "undefined" ? Notification.permission : "unsupported")); }} />
         <p className="muted">Quiet hours (no alerts)</p><div className="row"><input type="time" value={getPref("qs", "22:00")} onChange={(e) => { setPref("qs", e.target.value); re(); }} /><input type="time" value={getPref("qe", "07:00")} onChange={(e) => { setPref("qe", e.target.value); re(); }} /></div>

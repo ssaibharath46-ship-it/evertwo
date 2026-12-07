@@ -173,3 +173,13 @@ button.ghost{background:var(--card)}
 .modebar button{padding:6px 16px;box-shadow:none;font-size:13px}
 .shutter.redbtn{background:#ef4444;border-color:rgba(255,255,255,.8)}
 .shutter.rec{background:#ef4444;border-radius:18px;width:62px;height:62px;animation:pulse 1s infinite}
+.gbtn{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;background:#fff;color:#1f1f1f;box-shadow:none;font-weight:600}
+/* ===== loading effects ===== */
+@keyframes shimmer{0%{background-position:100% 0}100%{background-position:0 0}}
+@keyframes topbar{0%{transform:translateX(-100%)}100%{transform:translateX(350%)}}
+.topbar{position:fixed;top:0;left:0;right:0;height:3px;z-index:100;overflow:hidden;background:rgba(255,255,255,.06)}
+.topbar i{display:block;width:30%;height:100%;border-radius:3px;background:linear-gradient(90deg,transparent,var(--accent),#fff,var(--accent),transparent);animation:topbar 1s ease-in-out infinite}
+.screen{position:relative;min-height:60vh}
+.skelwrap{position:absolute;inset:0;z-index:20;background:#0b0408;padding-top:2px;animation:fadeIn .15s}
+.skel{border-radius:20px;margin-bottom:12px;background:linear-gradient(90deg,rgba(255,255,255,.04) 25%,rgba(255,255,255,.11) 37%,rgba(255,255,255,.04) 63%);background-size:400% 100%;animation:shimmer 1.3s ease-in-out infinite}
+.nomotion .topbar i,.nomotion .skel{animation:none!important}

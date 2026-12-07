@@ -1,14 +1,22 @@
 "use client";
 import { useEffect, useRef, useState, useCallback } from "react";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { supabase } from "../lib/supabase";
+import { supabase, onBusy, getPending } from "../lib/supabase";
 import { Places, Search, Level, MySpace, Study, Fights, Surprises, Routine } from "./Rest";
 import { Calendar, Money } from "./More";
 import { Settings, LockScreen, applyPrefs, getPref } from "./SettingsHub";
-import { Photos, Period, Vault, GlobeView } from "./Extras";
+import { Photos, Period, Vault, GlobeView, setupVault, PairByPhone, CompleteProfile } from "./Extras";
 import { Chat, Music, Games } from "./Deep";
 import { Reels, Stories, Snaps } from "./Social";
 
+function TopBar() {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    let t; const off = onBusy((n) => { clearTimeout(t); if (n > 0) t = setTimeout(() => setOn(true), 120); else setOn(false); });
+    return () => { off(); clearTimeout(t); };
+  }, []);
+  return on ? <div className="topbar"><i /></div> : null;
+}
 function Loader({ label }) {
   return <div className="loader"><div className="logo pulse">♥</div><div className="bar"><i /></div><p className="muted">{label || "Loading…"}</p></div>;
 }
@@ -38,6 +46,17 @@ export default function App() {
   const [loaded, setLoaded] = useState(false);
   const [locked, setLocked] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
+  const [switching, setSwitching] = useState(false);
+  useEffect(() => {
+    setSwitching(true);
+    let done = false, saw = false; const start = Date.now();
+    const finish = () => { if (!done) { done = true; setSwitching(false); } };
+    const off = onBusy((n) => { if (n > 0) saw = true; else if (saw) setTimeout(finish, Math.max(150, 350 - (Date.now() - start))); });
+    const t1 = setTimeout(() => { if (getPending() === 0) finish(); }, 450);
+    const t2 = setTimeout(finish, 3500);
+    return () => { off(); clearTimeout(t1); clearTimeout(t2); };
+  }, [tab]);
+  const [skipPhone, setSkipPhone] = useState(() => typeof window !== "undefined" && !!localStorage.getItem("ev_skipphone"));
   useEffect(() => { applyPrefs(); if (getPref("lock", "")) setLocked(true); }, []);
   const [toast, setToast] = useState(null);
   useEffect(() => {
@@ -71,10 +90,12 @@ export default function App() {
   if (session === undefined) return <div className="wrap"><Loader /></div>;
   if (!session) return <Auth />;
   if (!me) return <div className="wrap"><Loader label="Getting your space ready…" /><div style={{ textAlign: "center" }}><button className="ghost" onClick={() => supabase.auth.signOut()}>Back to login</button></div></div>;
+  if (!me.phone && !skipPhone) return <CompleteProfile me={me} onDone={loadProfiles} onSkip={() => { localStorage.setItem("ev_skipphone", "1"); setSkipPhone(true); }} />;
   if (!me.couple_id) return <Pair onDone={loadProfiles} />;
 
   return (
     <div className={"wrap" + (navOpen ? " navopen" : "")}>
+      <TopBar />
       {navOpen && <div className="sidebg" onClick={() => setNavOpen(false)} />}
       <aside className={"side" + (navOpen ? " open" : "")}>
         <div className="brand" style={{ marginBottom: 14 }}><div className="logo">♥</div><span className="brandtxt">Evertwo</span></div>
@@ -84,6 +105,8 @@ export default function App() {
       </aside>
       <div className="top"><div className="brand"><button className="ghost menubtn" onClick={() => setNavOpen(!navOpen)} aria-label="Menu">☰</button><div className="logo">♥</div>Evertwo</div><button className="ghost" onClick={() => setTab("settings")}>⚙️</button></div>
       {!partner && <Invite coupleId={me.couple_id} onPaired={loadProfiles} />}
+      <div className="screen" key={tab}>
+        {switching && <div className="skelwrap"><div className="skel" style={{ height: 96 }} /><div className="skel" style={{ height: 160 }} /><div className="skel" style={{ height: 72 }} /><div className="skel" style={{ height: 72 }} /></div>}
       {tab === "home" && <Home me={me} partner={partner} setTab={setTab} />}
       {tab === "chat" && <Chat me={me} partner={partner} />}
       {tab === "reels" && <Reels me={me} partner={partner} />}
@@ -116,6 +139,7 @@ export default function App() {
       {tab === "notes" && <Notes me={me} />}
       {tab === "memories" && <Memories me={me} />}
       {tab === "bucket" && <Bucket me={me} />}
+      </div>
       <nav>
         {[["home", "🏠", "Home"], ["chat", "💬", "Chat"], ["call", "📞", "Call"], ["ai", "🤖", "Twin"], ["menu", "☰", "More"]].map(([k, i, l]) => (
           <button key={k} className={tab === k || (k === "menu" && !MAIN.includes(tab)) ? "on" : ""} onClick={() => setTab(k)}><span>{i}</span>{l}</button>
@@ -128,17 +152,34 @@ export default function App() {
 
 function Auth() {
   const [mode, setMode] = useState("in");
-  const [f, setF] = useState({ name: "", email: "", password: "" });
+  const [f, setF] = useState({ name: "", phone: "", email: "", password: "", pin: "", pin2: "" });
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  async function google() {
+    setMsg("");
+    const { error } = await supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: window.location.origin } });
+    if (error) setMsg(/provider|not enabled|unsupported/i.test(error.message) ? "Google sign-in isn’t switched on yet. Ask the app owner to enable it in Supabase." : error.message);
+  }
   async function submit(e) {
-    e.preventDefault(); setMsg(""); setBusy(true);
-    const { error } = mode === "in"
-      ? await supabase.auth.signInWithPassword({ email: f.email, password: f.password })
-      : await supabase.auth.signUp({ email: f.email, password: f.password, options: { data: { name: f.name } } });
+    e.preventDefault(); setMsg("");
+    if (mode === "up") {
+      const digits = f.phone.replace(/\D/g, "");
+      if (digits.length < 8 || digits.length > 15) return setMsg("Enter a valid mobile number with country code.");
+      if (!/^\d{4,8}$/.test(f.pin)) return setMsg("Vault PIN must be 4–8 digits.");
+      if (f.pin !== f.pin2) return setMsg("The two Vault PINs don’t match.");
+    }
+    setBusy(true);
+    if (mode === "in") {
+      const { error } = await supabase.auth.signInWithPassword({ email: f.email, password: f.password });
+      if (error) setMsg(error.message);
+    } else {
+      const { data, error } = await supabase.auth.signUp({ email: f.email, password: f.password, options: { data: { name: f.name, phone: f.phone.replace(/[^\d+]/g, "") } } });
+      if (error) setMsg(error.message);
+      else if (data.session) { const e2 = await setupVault(data.user.id, f.pin); if (e2) setMsg("Account created, but the Vault PIN could not be saved: " + e2.message); }
+      else setMsg("Account created! Confirm your email, sign in, and set your Vault PIN when you first open the Vault.");
+    }
     setBusy(false);
-    if (error) setMsg(error.message);
-    else if (mode === "up") setMsg("Account created! If it asks you to confirm your email, check your inbox, then sign in.");
   }
   return (
     <div className="wrap" style={{ paddingTop: 40 }}>
@@ -146,7 +187,6 @@ function Auth() {
         <div className="logo" style={{ width: 72, height: 72, borderRadius: 22, fontSize: 34, margin: "0 auto 14px" }}>♥</div>
         <h1 className="display">Your love, <em>everything</em> together.</h1>
         <p className="muted">Chat, share memories, plan meet-ups, play games — one private space built just for two.</p>
-        <div className="chips"><span className="pill">💬 Chat</span><span className="pill">📍 Live map</span><span className="pill">📞 Calls</span><span className="pill">📖 Memories</span><span className="pill">🎮 Games</span></div>
       </div>
       <div className="row" style={{ marginBottom: 12 }}>
         <button className={mode === "in" ? "" : "ghost"} style={{ flex: 1 }} onClick={() => setMode("in")}>Sign in</button>
@@ -154,9 +194,17 @@ function Auth() {
       </div>
       <form className="card" onSubmit={submit}>
         <h2>{mode === "in" ? "Welcome back ❤️" : "Start your story ✨"}</h2>
-        {mode === "up" && <input placeholder="Your name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required />}
-        <input type="email" placeholder="Email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required />
-        <input type="password" placeholder="Password (min 6)" minLength={6} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} required />
+        <button type="button" className="gbtn" onClick={google}><svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.6l6.7-6.7C35.6 2.5 30.2 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.8 6.1C12.3 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.4 28.7A14.5 14.5 0 0 1 9.5 24c0-1.6.3-3.2.9-4.7l-7.8-6.1A24 24 0 0 0 0 24c0 3.9.9 7.5 2.6 10.8l7.8-6.1z"/><path fill="#34A853" d="M24 48c6.2 0 11.6-2 15.4-5.6l-7.5-5.8c-2.1 1.4-4.7 2.3-7.9 2.3-6.3 0-11.7-4.1-13.6-9.8l-7.8 6.1C6.5 42.6 14.6 48 24 48z"/></svg>Continue with Google</button>
+        <p className="muted" style={{ textAlign: "center", margin: "10px 0" }}>or use email</p>
+        {mode === "up" && <input placeholder="Your name" value={f.name} onChange={set("name")} required />}
+        {mode === "up" && <input type="tel" placeholder="Mobile number, e.g. +91 98765 43210" value={f.phone} onChange={set("phone")} required />}
+        {mode === "up" && <p className="muted">Your number is only used so your partner can find you. It is never shown to anyone else.</p>}
+        <input type="email" placeholder="Email" value={f.email} onChange={set("email")} required />
+        <input type="password" placeholder="Password (min 6)" minLength={6} value={f.password} onChange={set("password")} required />
+        {mode === "up" && <>
+          <input type="password" inputMode="numeric" placeholder="Secret Vault PIN (4–8 digits)" value={f.pin} onChange={set("pin")} required />
+          <input type="password" inputMode="numeric" placeholder="Confirm Vault PIN" value={f.pin2} onChange={set("pin2")} required />
+          <p className="muted">The Vault PIN locks your private notes. If you forget it, they can’t be recovered — not even by us.</p></>}
         {msg && <p className={msg.startsWith("Account created") ? "muted" : "err"}>{msg}</p>}
         <button style={{ width: "100%", marginTop: 8 }} disabled={busy}>{busy ? "Please wait…" : mode === "in" ? "Sign in" : "Create account"}</button>
       </form>
@@ -185,6 +233,7 @@ function Pair({ onDone }) {
         <input placeholder="INVITE CODE" value={code} onChange={(e) => setCode(e.target.value)} required />
         <button>Join</button>
       </form>
+      <PairByPhone onDone={onDone} />
       {err && <p className="err">{err}</p>}
     </div>
   );
