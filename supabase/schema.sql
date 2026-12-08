@@ -112,3 +112,6 @@ alter publication supabase_realtime add table locations;
 
 -- Phone numbers & connect-by-number (already applied; migration "evertwo_phone_pairing"):
 -- profiles.phone (unique), new handle_new_user(), pair_requests + request_pair()/my_pair_requests()/respond_pair().
+
+-- Live map v2 (already applied; migration "evertwo_livemap_v2"):
+-- location_history (route tracking, 30-day cleanup via pg_cron), places.created_by/category/favorite.

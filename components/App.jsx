@@ -5,7 +5,8 @@ import { supabase, onBusy, getPending } from "../lib/supabase";
 import { Places, Search, Level, MySpace, Study, Fights, Surprises, Routine } from "./Rest";
 import { Calendar, Money } from "./More";
 import { Settings, LockScreen, applyPrefs, getPref } from "./SettingsHub";
-import { Photos, Period, Vault, GlobeView, setupVault, PairByPhone, CompleteProfile } from "./Extras";
+import { Photos, Period, Vault, setupVault, PairByPhone, CompleteProfile } from "./Extras";
+import { LiveMap, useShare, LocationPrompt } from "./LiveMap";
 import { Chat, Music, Games } from "./Deep";
 import { Reels, Stories, Snaps } from "./Social";
 
@@ -18,7 +19,7 @@ function TopBar() {
   return on ? <div className="topbar"><i /></div> : null;
 }
 function Loader({ label }) {
-  return <div className="loader"><div className="logo pulse">♥</div><div className="bar"><i /></div><p className="muted">{label || "Loading…"}</p></div>;
+  return <div className="loader"><div className="logo pulse">♥</div><div className="bar"><i /></div><div className="lines"><i /><i /><i /></div><p className="muted">{label || "Loading…"}</p></div>;
 }
 function useCount(n) {
   const [v, setV] = useState(0);
@@ -26,7 +27,7 @@ function useCount(n) {
   return v;
 }
 const MAIN = ["home", "chat", "call", "ai", "menu"];
-const TABS = [["daily","Daily Q","❓"],["notes","Notes","💌"],["memories","Memories","📖"],["bucket","Bucket","🪣"],["photos","Photos","📷"],["music","Music","🎵"],["games","Games","🎮"],["map","Live map","📍"],["globe","Globe","🌍"],["calendar","Calendar","📅"],["places","Places","🍽"],["money","Money","💰"],["routine","Routine","✅"],["study","Study","📚"],["surprises","Surprises","🎁"],["fights","Talk it out","🕊"],["period","Period","🌸"],["vault","Vault","🔒"],["myspace","My space","🧘"],["level","Level","⭐"],["search","Search","🔎"],["settings","Settings","⚙️"]];
+const TABS = [["daily","Daily Q","❓"],["notes","Notes","💌"],["memories","Memories","📖"],["bucket","Bucket","🪣"],["photos","Photos","📷"],["music","Music","🎵"],["games","Games","🎮"],["map","Live map","📍"],["calendar","Calendar","📅"],["places","Wishlist","🍽"],["money","Money","💰"],["routine","Routine","✅"],["study","Study","📚"],["surprises","Surprises","🎁"],["fights","Talk it out","🕊"],["period","Period","🌸"],["vault","Vault","🔒"],["myspace","My space","🧘"],["level","Level","⭐"],["search","Search","🔎"],["settings","Settings","⚙️"]];
 const SECTIONS = [
   ["Social", [["reels","Reels","🎬"],["stories","Stories","⭕"],["snaps","Snaps","👻"]]],
   ["Us", [["level","Level","🏆"],["daily","Daily Q","❓"],["notes","Love notes","💌"],["fights","Talk it out","🕊"]]],
@@ -64,6 +65,7 @@ export default function App() {
     const ch = supabase.channel("signals").on("postgres_changes", { event: "INSERT", schema: "public", table: "signals" }, (p) => {
       if (p.new.sender_id === me.id) return;
       setToast(p.new.kind);
+      if (p.new.kind.startsWith("call_")) { navigator.vibrate?.([300, 150, 300, 150, 300]); setTimeout(() => setToast((t) => (t && t.startsWith("call_") ? null : t)), 45000); }
       if (getPref("notif", false) && typeof Notification !== "undefined" && Notification.permission === "granted" && document.hidden) new Notification(TOAST[p.new.kind][1]);
     }).subscribe();
     return () => supabase.removeChannel(ch);
@@ -85,6 +87,9 @@ export default function App() {
   useEffect(() => { setLoaded(false); }, [session?.user?.id]);
   useEffect(() => { if (session && loaded && !me) supabase.auth.signOut(); }, [session, loaded, me]);
   useEffect(() => { loadProfiles(); }, [loadProfiles]);
+  const share = useShare(me);
+  const [callReq, setCallReq] = useState(null);
+  const startCall = (mode) => { setCallReq({ mode, ring: true, n: Date.now() }); setTab("call"); };
 
   if (locked) return <LockScreen onUnlock={() => setLocked(false)} />;
   if (session === undefined) return <div className="wrap"><Loader /></div>;
@@ -96,6 +101,7 @@ export default function App() {
   return (
     <div className={"wrap" + (navOpen ? " navopen" : "")}>
       <TopBar />
+      <LocationPrompt share={share} partner={partner} />
       {navOpen && <div className="sidebg" onClick={() => setNavOpen(false)} />}
       <aside className={"side" + (navOpen ? " open" : "")}>
         <div className="brand" style={{ marginBottom: 14 }}><div className="logo">♥</div><span className="brandtxt">Evertwo</span></div>
@@ -106,9 +112,9 @@ export default function App() {
       <div className="top"><div className="brand"><button className="ghost menubtn" onClick={() => setNavOpen(!navOpen)} aria-label="Menu">☰</button><div className="logo">♥</div>Evertwo</div><button className="ghost" onClick={() => setTab("settings")}>⚙️</button></div>
       {!partner && <Invite coupleId={me.couple_id} onPaired={loadProfiles} />}
       <div className="screen" key={tab}>
-        {switching && <div className="skelwrap"><div className="skel" style={{ height: 96 }} /><div className="skel" style={{ height: 160 }} /><div className="skel" style={{ height: 72 }} /><div className="skel" style={{ height: 72 }} /></div>}
+        {switching && <div className="skelwrap">{[0, 1, 2, 3].map((i) => <div className="skelcard" key={i}><div className="skel line w40" /><div className="skel line" /><div className="skel line w70" /></div>)}</div>}
       {tab === "home" && <Home me={me} partner={partner} setTab={setTab} />}
-      {tab === "chat" && <Chat me={me} partner={partner} />}
+      {tab === "chat" && <Chat me={me} partner={partner} onCall={startCall} />}
       {tab === "reels" && <Reels me={me} partner={partner} />}
       {tab === "stories" && <Stories me={me} partner={partner} />}
       {tab === "snaps" && <Snaps me={me} partner={partner} />}
@@ -131,10 +137,9 @@ export default function App() {
       {tab === "games" && <Games me={me} partner={partner} />}
       {tab === "period" && <Period me={me} partner={partner} />}
       {tab === "vault" && <Vault me={me} />}
-      {tab === "globe" && <GlobeView me={me} partner={partner} />}
       {tab === "ai" && <TwinAI />}
-      {tab === "map" && <LiveMap me={me} partner={partner} />}
-      {tab === "call" && <Call partner={partner} />}
+      {tab === "map" && <LiveMap me={me} partner={partner} share={share} go={setTab} onCall={startCall} />}
+      {tab === "call" && <Call me={me} partner={partner} req={callReq} onUsed={() => setCallReq(null)} />}
       {tab === "daily" && <Daily me={me} partner={partner} />}
       {tab === "notes" && <Notes me={me} />}
       {tab === "memories" && <Memories me={me} />}
@@ -145,7 +150,10 @@ export default function App() {
           <button key={k} className={tab === k || (k === "menu" && !MAIN.includes(tab)) ? "on" : ""} onClick={() => setTab(k)}><span>{i}</span>{l}</button>
         ))}
       </nav>
-      {toast && <div className="toast" onClick={() => setToast(null)}><div><div className="big">{TOAST[toast][0]}</div><h2>{TOAST[toast][1]}</h2><button>Close</button></div></div>}
+      {toast && (toast.startsWith("call_")
+        ? <div className="toast"><div><div className="big">{TOAST[toast][0]}</div><h2>{partner?.name || "Your partner"} is calling</h2><p className="muted">{toast === "call_voice" ? "Voice call" : "Video call"}</p>
+            <div className="row" style={{ justifyContent: "center" }}><button onClick={() => { setCallReq({ mode: toast === "call_voice" ? "voice" : "video", ring: false, n: Date.now() }); setTab("call"); setToast(null); }}>Join</button><button className="ghost" onClick={() => setToast(null)}>Decline</button></div></div></div>
+        : <div className="toast" onClick={() => setToast(null)}><div><div className="big">{TOAST[toast][0]}</div><h2>{TOAST[toast][1]}</h2><button>Close</button></div></div>)}
     </div>
   );
 }
@@ -254,7 +262,7 @@ function Invite({ coupleId, onPaired }) {
 }
 
 const QUOTES = ["Distance means so little when someone means everything.", "Every love story is beautiful, but ours is my favourite.", "Wherever you are, my heart is with you.", "You are my today and all of my tomorrows.", "Together is my favourite place to be.", "Two hearts, one story, endless chapters.", "In a sea of people, my eyes will always search for you."];
-const TOAST = { hug: ["🤗", "A hug is waiting for you"], touch: ["💞", "Your partner is thinking of you"], miss: ["💓", "Someone misses you"] };
+const TOAST = { hug: ["🤗", "A hug is waiting for you"], touch: ["💞", "Your partner is thinking of you"], miss: ["💓", "Someone misses you"], call_voice: ["📞", "Incoming voice call"], call_video: ["🎥", "Incoming video call"] };
 function Home({ me, partner, setTab }) {
   const [moods, setMoods] = useState({});
   const [ann, setAnn] = useState(null);
@@ -447,10 +455,10 @@ function Notes({ me }) {
   );
 }
 
-function Call({ partner }) {
-  const roomRef = useRef(null), remoteBox = useRef(null), localBox = useRef(null);
-  const [state, setState] = useState("idle");
-  const [err, setErr] = useState(""), [mic, setMic] = useState(true), [cam, setCam] = useState(true), [share, setShare] = useState(false);
+function Call({ me, partner, req, onUsed }) {
+  const roomRef = useRef(null), remoteBox = useRef(null), localBox = useRef(null), cancelRef = useRef(false);
+  const [state, setState] = useState("idle"), [kind, setKind] = useState("video");
+  const [err, setErr] = useState(""), [mic, setMic] = useState(true), [cam, setCam] = useState(false), [share, setShare] = useState(false);
   const [here, setHere] = useState(false), [secs, setSecs] = useState(0);
   const name = partner?.name || "your partner";
   const attach = (track, box) => {
@@ -461,13 +469,15 @@ function Call({ partner }) {
   const detach = (track) => track.detach().forEach((e) => e.remove());
   useEffect(() => { if (state !== "live") return; const t = setInterval(() => setSecs((x) => x + 1), 1000); return () => clearInterval(t); }, [state]);
 
-  async function join() {
-    setErr(""); setState("connecting"); setSecs(0);
+  async function join(mode, ring) {
+    setErr(""); setState("connecting"); setSecs(0); setKind(mode); cancelRef.current = false;
     try {
+      if (ring && partner) await supabase.from("signals").insert({ couple_id: me.couple_id, sender_id: me.id, kind: mode === "voice" ? "call_voice" : "call_video" });
       const { data } = await supabase.auth.getSession();
       const res = await fetch("/api/livekit-token", { method: "POST", headers: { Authorization: "Bearer " + data.session.access_token } });
       const j = await res.json();
       if (!res.ok) throw new Error(j.error || "Could not start call");
+      if (cancelRef.current) return;
       const { Room, RoomEvent, VideoPresets } = await import("livekit-client");
       const room = new Room({
         adaptiveStream: true, dynacast: true,
@@ -476,150 +486,69 @@ function Call({ partner }) {
         publishDefaults: { simulcast: true },
       });
       roomRef.current = room;
-      room.on(RoomEvent.TrackSubscribed, (t) => attach(t, remoteBox));
+      room.on(RoomEvent.TrackSubscribed, (t) => { if (t.kind === "video") setKind("video"); attach(t, remoteBox); });
       room.on(RoomEvent.TrackUnsubscribed, detach);
       room.on(RoomEvent.ParticipantConnected, () => setHere(true));
       room.on(RoomEvent.ParticipantDisconnected, () => setHere(room.remoteParticipants.size > 0));
       room.on(RoomEvent.LocalTrackPublished, (pub) => { if (pub.track?.kind === "video" && pub.source === "camera") attach(pub.track, localBox); });
       room.on(RoomEvent.Disconnected, () => { setState("idle"); setHere(false); });
-      await room.connect(j.url, j.token);
+      await Promise.race([room.connect(j.url, j.token), new Promise((_, rej) => setTimeout(() => rej(new Error("Connection timed out. Check your internet and try again.")), 20000))]);
+      if (cancelRef.current) { room.disconnect(); return; }
       setHere(room.remoteParticipants.size > 0);
       await room.localParticipant.setMicrophoneEnabled(true);
-      await room.localParticipant.setCameraEnabled(true);
-      setMic(true); setCam(true); setShare(false); setState("live");
+      if (mode === "video") await room.localParticipant.setCameraEnabled(true);
+      if (cancelRef.current) { room.disconnect(); return; }
+      setMic(true); setCam(mode === "video"); setShare(false); setState("live");
     } catch (e) {
-      setErr(e.message || "Call failed"); setState("idle");
-      roomRef.current?.disconnect();
+      if (!cancelRef.current) setErr(e.message || "Call failed");
+      setState("idle"); roomRef.current?.disconnect();
     }
   }
-  function leave() { roomRef.current?.disconnect(); if (remoteBox.current) remoteBox.current.innerHTML = ""; if (localBox.current) localBox.current.innerHTML = ""; setState("idle"); setHere(false); }
-  useEffect(() => () => roomRef.current?.disconnect(), []);
+  function leave() {
+    cancelRef.current = true; roomRef.current?.disconnect(); roomRef.current = null;
+    if (remoteBox.current) remoteBox.current.innerHTML = ""; if (localBox.current) localBox.current.innerHTML = "";
+    setState("idle"); setHere(false);
+  }
+  useEffect(() => { if (req) { onUsed?.(); join(req.mode, req.ring); } }, [req?.n]);
+  useEffect(() => () => { cancelRef.current = true; roomRef.current?.disconnect(); }, []);
   const lp = () => roomRef.current?.localParticipant;
-  const live = state === "live";
+  const live = state === "live", connecting = state === "connecting";
   const mm = `${String(Math.floor(secs / 60)).padStart(2, "0")}:${String(secs % 60).padStart(2, "0")}`;
+  const initial = (partner?.name || "?").charAt(0).toUpperCase();
   return (
-    <>
-      <div className="callstage">
-        <div ref={remoteBox} className="remote" />
-        <div ref={localBox} className="pip" style={{ display: live && cam ? "block" : "none" }} />
-        {!live && (
-          <div className="callwait">
-            <div className="avatar b" style={{ width: 88, height: 88, fontSize: 36, margin: "0 auto" }}>{(partner?.name || "?").charAt(0).toUpperCase()}</div>
-            <h2>{state === "connecting" ? "Connecting…" : `Call ${name}`}</h2>
-            <p className="muted">Video and voice, just the two of you.</p>
-            <button onClick={join} disabled={state === "connecting" || !partner}>📞 {state === "connecting" ? "Please wait" : "Start / join call"}</button>
-            {err && <p className="err">{err}</p>}
-          </div>
-        )}
-        {live && !here && <div className="callwait" style={{ pointerEvents: "none" }}><h2>Waiting for {name}…</h2><p className="muted">They’ll see you as soon as they join.</p></div>}
-        {live && <div className="calltop"><span className="pill">● {mm}{here ? ` · ${name}` : ""}</span></div>}
-        {live && (
-          <div className="callbar">
-            <button className={mic ? "" : "off"} title="Mute" onClick={() => { lp().setMicrophoneEnabled(!mic); setMic(!mic); }}>{mic ? "🎤" : "🔇"}</button>
-            <button className={cam ? "" : "off"} title="Camera" onClick={() => { lp().setCameraEnabled(!cam); setCam(!cam); }}>{cam ? "📷" : "🚫"}</button>
-            <button className={share ? "off" : ""} title="Share screen" onClick={async () => { try { await lp().setScreenShareEnabled(!share); setShare(!share); } catch {} }}>🖥</button>
-            <button className="end" title="End call" onClick={leave}>📞</button>
-          </div>
-        )}
-      </div>
-    </>
-  );
-}
-
-function km(a, b) {
-  const r = (x) => (x * Math.PI) / 180, R = 6371;
-  const d = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lng - a.lng) / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(d));
-}
-function LiveMap({ me, partner }) {
-  const box = useRef(null), mapRef = useRef(null), libRef = useRef(null), markers = useRef({}), fitted = useRef(false);
-  const watch = useRef(null), lastSent = useRef(0);
-  const [locs, setLocs] = useState({});
-  const [sharing, setSharing] = useState(false);
-  const [err, setErr] = useState("");
-  const key = process.env.NEXT_PUBLIC_MAPTILER_KEY;
-
-  useEffect(() => {
-    let dead = false;
-    (async () => {
-      const ml = (await import("maplibre-gl")).default;
-      if (dead || !box.current) return;
-      libRef.current = ml;
-      mapRef.current = new ml.Map({
-        container: box.current, center: [78.9, 20.6], zoom: 3,
-        style: `https://api.maptiler.com/maps/streets-v2/style.json?key=${key}`,
-      });
-      mapRef.current.addControl(new ml.NavigationControl(), "top-right");
-      setLocs((l) => ({ ...l }));
-    })();
-    const load = () => supabase.from("locations").select("*").then(({ data }) => {
-      const o = {}; (data || []).forEach((r) => (o[r.user_id] = r));
-      setLocs(o); setSharing(!!o[me.id]);
-    });
-    load();
-    const ch = supabase.channel("locs").on("postgres_changes", { event: "*", schema: "public", table: "locations" }, load).subscribe();
-    return () => { dead = true; supabase.removeChannel(ch); stop(false); mapRef.current?.remove(); mapRef.current = null; };
-  }, []);
-
-  useEffect(() => {
-    const map = mapRef.current, ml = libRef.current;
-    if (!map || !ml) return;
-    const ids = Object.keys(locs);
-    Object.keys(markers.current).forEach((id) => { if (!locs[id]) { markers.current[id].remove(); delete markers.current[id]; } });
-    ids.forEach((id) => {
-      const p = [locs[id].lng, locs[id].lat];
-      if (!markers.current[id]) {
-        const el = document.createElement("div");
-        el.style.cssText = `width:18px;height:18px;border-radius:50%;border:3px solid #fff;background:${id === me.id ? "#C21A8B" : "#2b7fff"};box-shadow:0 0 0 4px rgba(194,26,139,.25)`;
-        markers.current[id] = new ml.Marker({ element: el }).setLngLat(p).addTo(map);
-      } else markers.current[id].setLngLat(p);
-    });
-    if (ids.length && !fitted.current) {
-      fitted.current = true;
-      if (ids.length === 1) map.flyTo({ center: [locs[ids[0]].lng, locs[ids[0]].lat], zoom: 14 });
-      else { const b = new ml.LngLatBounds(); ids.forEach((id) => b.extend([locs[id].lng, locs[id].lat])); map.fitBounds(b, { padding: 70, maxZoom: 15 }); }
-    }
-  }, [locs]);
-
-  function start() {
-    setErr("");
-    if (!navigator.geolocation) return setErr("Location is not supported on this device.");
-    watch.current = navigator.geolocation.watchPosition(
-      async (pos) => {
-        if (Date.now() - lastSent.current < 5000) return;
-        lastSent.current = Date.now();
-        const { error } = await supabase.from("locations").upsert({
-          user_id: me.id, couple_id: me.couple_id, lat: pos.coords.latitude, lng: pos.coords.longitude,
-          accuracy: pos.coords.accuracy, updated_at: new Date().toISOString(),
-        });
-        if (error) setErr(error.message);
-      },
-      (e) => { setErr(e.code === 1 ? "Location permission was denied." : e.message); stop(true); },
-      { enableHighAccuracy: true, maximumAge: 5000 }
-    );
-    setSharing(true);
-  }
-  async function stop(remove) {
-    if (watch.current != null) navigator.geolocation.clearWatch(watch.current);
-    watch.current = null;
-    if (remove) { await supabase.from("locations").delete().eq("user_id", me.id); setSharing(false); }
-  }
-  const mine = locs[me.id], theirs = Object.values(locs).find((l) => l.user_id !== me.id);
-
-  return (
-    <>
-      <div className="card">
-        <h2>Live location</h2>
-        <p className="muted">You only appear on the map while sharing. Stop any time.</p>
-        <button onClick={sharing ? () => stop(true) : start}>{sharing ? "Stop sharing" : "Share my location"}</button>
-        {mine && theirs && <p>♥ {km(mine, theirs).toFixed(1)} km apart</p>}
-        {!theirs && <p className="muted">{partner?.name || "Your partner"} isn’t sharing right now.</p>}
-        {theirs && <p className="muted">{partner?.name || "Partner"} updated {new Date(theirs.updated_at).toLocaleTimeString()}</p>}
-        {err && <p className="err">{err}</p>}
-        {!key && <p className="err">Map key missing: set NEXT_PUBLIC_MAPTILER_KEY.</p>}
-      </div>
-      <div ref={box} style={{ height: 380, borderRadius: 18, overflow: "hidden" }} />
-    </>
+    <div className="callstage">
+      <div ref={remoteBox} className="remote" />
+      <div ref={localBox} className="pip" style={{ display: live && cam && kind === "video" ? "block" : "none" }} />
+      {state === "idle" && (
+        <div className="callwait">
+          <div className="avatar b" style={{ width: 88, height: 88, fontSize: 36, margin: "0 auto" }}>{initial}</div>
+          <h2>Call {name}</h2><p className="muted">Voice or video, just the two of you.</p>
+          <div className="row" style={{ justifyContent: "center" }}>
+            <button onClick={() => join("voice", true)} disabled={!partner}>📞 Voice call</button>
+            <button onClick={() => join("video", true)} disabled={!partner}>🎥 Video call</button></div>
+          <button className="ghost" style={{ marginTop: 6 }} onClick={() => join(kind, false)} disabled={!partner}>Join without ringing</button>
+          {err && <p className="err">{err}</p>}
+        </div>)}
+      {connecting && (
+        <div className="callwait">
+          <div className="avatar b" style={{ width: 88, height: 88, fontSize: 36, margin: "0 auto" }}>{initial}</div>
+          <h2>{kind === "voice" ? "Starting voice call…" : "Starting video call…"}</h2><p className="muted">Ringing {name}</p>
+          <button className="danger" onClick={leave}>✕ Cancel</button>
+        </div>)}
+      {live && (kind === "voice" || !here) && (
+        <div className="callwait" style={{ pointerEvents: "none" }}>
+          <div className={"avatar b" + (here ? " ring" : "")} style={{ width: 96, height: 96, fontSize: 40, margin: "0 auto" }}>{initial}</div>
+          <h2>{name}</h2><p className="muted">{here ? (kind === "voice" ? "Voice call" : "Connected") : "Waiting for them to join…"}</p>
+        </div>)}
+      {live && <div className="calltop"><span className="pill">● {mm}{here ? ` · ${name}` : ""}</span></div>}
+      {live && (
+        <div className="callbar">
+          <button className={mic ? "" : "off"} title="Mute" onClick={() => { lp().setMicrophoneEnabled(!mic); setMic(!mic); }}>{mic ? "🎤" : "🔇"}</button>
+          <button className={cam ? "" : "off"} title={cam ? "Camera off" : "Turn camera on"} onClick={async () => { await lp().setCameraEnabled(!cam); setCam(!cam); if (!cam) setKind("video"); }}>{cam ? "📷" : "🚫"}</button>
+          {kind === "video" && <button className={share ? "off" : ""} title="Share screen" onClick={async () => { try { await lp().setScreenShareEnabled(!share); setShare(!share); } catch {} }}>🖥</button>}
+          <button className="end" title="End call" onClick={leave}>📞</button>
+        </div>)}
+    </div>
   );
 }
 

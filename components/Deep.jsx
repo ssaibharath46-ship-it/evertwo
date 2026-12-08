@@ -7,7 +7,7 @@ const EMO = ["❤️", "😂", "😍", "👍", "😮", "😢"];
 
 /* ---------- Chat ---------- */
 const dayLabel = (d) => { const x = new Date(d), t = new Date(), y = new Date(Date.now() - 864e5); const k = (a) => a.toLocaleDateString("en-CA"); return k(x) === k(t) ? "Today" : k(x) === k(y) ? "Yesterday" : x.toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }); };
-export function Chat({ me, partner }) {
+export function Chat({ me, partner, onCall }) {
   const [msgs, setMsgs] = useState([]);
   const [urls, setUrls] = useState({});
   const [aurls, setAurls] = useState({});
@@ -88,6 +88,8 @@ export function Chat({ me, partner }) {
       <div className="chathead">
         <div className="avatar b" style={{ width: 42, height: 42, fontSize: 18 }}>{(partner?.name || "?").charAt(0).toUpperCase()}</div>
         <div style={{ flex: 1 }}><b>{partner?.name || "Waiting for partner"}</b><div className="muted" style={{ fontSize: 12 }}>{partner ? "● Connected" : "Share your invite code"}</div></div>
+        <button className="ghost" title="Voice call" disabled={!partner} onClick={() => onCall?.("voice")}>📞</button>
+        <button className="ghost" title="Video call" disabled={!partner} onClick={() => onCall?.("video")}>🎥</button>
       </div>
       <div className="chatbg">
         {msgs.map((m) => {

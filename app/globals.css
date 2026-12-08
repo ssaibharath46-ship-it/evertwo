@@ -183,3 +183,79 @@ button.ghost{background:var(--card)}
 .skelwrap{position:absolute;inset:0;z-index:20;background:#0b0408;padding-top:2px;animation:fadeIn .15s}
 .skel{border-radius:20px;margin-bottom:12px;background:linear-gradient(90deg,rgba(255,255,255,.04) 25%,rgba(255,255,255,.11) 37%,rgba(255,255,255,.04) 63%);background-size:400% 100%;animation:shimmer 1.3s ease-in-out infinite}
 .nomotion .topbar i,.nomotion .skel{animation:none!important}
+/* ===== live map v2 ===== */
+.mapctl{position:absolute;top:10px;right:10px;display:grid;gap:8px;z-index:3}
+.mapctl button{width:42px;height:42px;padding:0;border-radius:50%;background:rgba(20,6,16,.88);font-size:18px}
+.seg{display:flex;gap:6px;padding:5px;border-radius:999px;background:var(--card);border:1px solid var(--line);margin-bottom:12px}
+.seg button{flex:1;padding:9px 6px;box-shadow:none;background:transparent;color:var(--mute);font-weight:500}
+.seg button.on{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff}
+.mapgrid{display:grid;gap:12px}
+@media (min-width:1100px){.mapgrid{grid-template-columns:1.4fr 1fr}}
+.mapbtns{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+.mapbtns button{padding:12px 4px;border-radius:16px;font-size:12.5px;line-height:1.4}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{text-align:center;margin:0}.tile b{font-size:17px}
+.switch{position:relative;display:inline-block;width:46px;height:26px;flex:none}
+.switch input{opacity:0;width:0;height:0;position:absolute}
+.switch i{position:absolute;inset:0;border-radius:26px;background:rgba(255,255,255,.18);transition:.2s;cursor:pointer}
+.switch i::before{content:"";position:absolute;width:20px;height:20px;left:3px;top:3px;border-radius:50%;background:#fff;transition:.2s}
+.switch input:checked+i{background:var(--accent)}.switch input:checked+i::before{transform:translateX(20px)}
+.avatar.ring{box-shadow:0 0 0 10px rgba(216,27,143,.25),0 0 0 22px rgba(216,27,143,.1)}
+
+/* ===================== DESIGN POLISH: effects + loading lines ===================== */
+html{scroll-behavior:smooth}
+::selection{background:rgba(216,27,143,.45);color:#fff}
+*{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:12px}
+
+/* living background: two slow-drifting colour glows */
+@keyframes drift{0%{transform:translate3d(-3%,-2%,0) scale(1)}100%{transform:translate3d(4%,3%,0) scale(1.12)}}
+body::before{content:"";position:fixed;inset:-20%;z-index:-1;pointer-events:none;
+  background:radial-gradient(520px 380px at 18% 22%,rgba(216,27,143,.17),transparent 70%),radial-gradient(500px 360px at 82% 72%,rgba(109,40,217,.15),transparent 70%);
+  animation:drift 24s ease-in-out infinite alternate}
+
+/* glass cards that react to hover */
+.card{background:linear-gradient(160deg,rgba(255,255,255,.07),rgba(255,255,255,.025));transition:transform .25s ease,box-shadow .25s ease,border-color .25s ease}
+.card:hover{transform:translateY(-2px);box-shadow:0 14px 38px rgba(0,0,0,.45),0 0 0 1px rgba(216,27,143,.25)}
+.hero:hover,.callstage:hover,.chatbg:hover{transform:none}
+
+/* buttons: shine sweep + soft glow */
+button{position:relative;overflow:hidden;transition:transform .15s ease,box-shadow .2s ease,filter .2s ease,background .2s ease}
+button:not(.ghost):not(.srow):not(.sidebtn):not(.danger):hover{box-shadow:0 8px 26px rgba(216,27,143,.45);filter:brightness(1.08)}
+button:not(.srow):not(.sidebtn)::before{content:"";position:absolute;top:0;left:-70%;width:50%;height:100%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.28),transparent);transform:skewX(-20deg);transition:left .55s ease;pointer-events:none}
+button:not(.srow):not(.sidebtn):hover::before{left:130%}
+button.ghost:hover{background:var(--card2);border-color:rgba(216,27,143,.4)}
+
+/* inputs: glowing focus + animated underline */
+input,textarea,select{transition:border-color .2s,box-shadow .2s,background .2s}
+input:focus,textarea:focus,select:focus{background:rgba(0,0,0,.4);box-shadow:0 0 0 3px rgba(216,27,143,.2),0 6px 22px rgba(216,27,143,.18)}
+
+/* chat bubbles pop in */
+@keyframes pop{0%{transform:scale(.88) translateY(8px);opacity:0}100%{transform:none;opacity:1}}
+.bub{animation:pop .28s cubic-bezier(.2,.9,.3,1.2) both}
+
+/* ---------- LOADING LINES ---------- */
+/* 1. thicker glowing line at the very top while anything loads */
+.topbar{height:4px;background:rgba(255,255,255,.05);box-shadow:0 2px 14px rgba(216,27,143,.5)}
+.topbar i{width:38%;box-shadow:0 0 14px var(--accent),0 0 28px rgba(216,27,143,.6)}
+/* 2. a slow light that travels along the line under the header */
+@keyframes lineflow{0%{background-position:-200% 0}100%{background-position:200% 0}}
+.top{position:relative;padding-bottom:12px}
+.top::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;border-radius:2px;background:linear-gradient(90deg,transparent 0,var(--accent) 25%,#fff 50%,var(--accent) 75%,transparent 100%);background-size:200% 100%;opacity:.55;animation:lineflow 4.5s linear infinite}
+/* 3. active tab line in the bottom bar and the sidebar */
+nav button{position:relative}
+nav button.on::after{content:"";position:absolute;left:25%;right:25%;bottom:2px;height:3px;border-radius:3px;background:var(--accent);box-shadow:0 0 10px var(--accent)}
+.sidebtn.on{position:relative}.sidebtn.on::before{content:"";position:absolute;left:0;top:20%;bottom:20%;width:3px;border-radius:3px;background:var(--accent);box-shadow:0 0 10px var(--accent)}
+/* 4. skeleton text lines while a screen loads */
+.skelcard{padding:16px;border-radius:20px;margin-bottom:12px;border:1px solid var(--line);background:var(--card)}
+.skel.line{height:12px;border-radius:7px;margin:11px 0;background-size:300% 100%}
+.skel.w40{width:40%;height:16px}.skel.w70{width:70%}
+/* 5. loader screen lines */
+.loader .lines{display:grid;gap:8px;width:190px}
+.loader .lines i{display:block;height:9px;border-radius:6px;background:linear-gradient(90deg,rgba(255,255,255,.04) 25%,rgba(255,255,255,.14) 40%,rgba(255,255,255,.04) 60%);background-size:300% 100%;animation:shimmer 1.4s ease-in-out infinite}
+.loader .lines i:nth-child(2){width:80%;animation-delay:.15s}.loader .lines i:nth-child(3){width:55%;animation-delay:.3s}
+/* 6. sliding line under section titles */
+h3{position:relative;padding-bottom:6px}
+h3::after{content:"";position:absolute;left:4px;bottom:0;width:34px;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--accent),transparent)}
+@media (prefers-reduced-motion:reduce){body::before,.top::after,.bub,.hero,.fh{animation:none!important}.card:hover{transform:none}}
+.nomotion body::before,.nomotion .top::after,.nomotion .loader .lines i{animation:none!important}
