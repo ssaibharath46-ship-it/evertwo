@@ -226,15 +226,23 @@ function Track({ me, partner, who, setWho, range, setRange, name, share }) {
 }
 
 function Places({ me, partner, places, loadPlaces, mine, name, flyTo, goMap }) {
-  const [sub, setSub] = useState("mine"), [adding, setAdding] = useState(false), [f, setF] = useState({ name: "", category: "home" }), [pos, setPos] = useState(null), [q, setQ] = useState(""), [res, setRes] = useState([]), [err, setErr] = useState(""), [fly, setFly] = useState(null);
+  const [photo, setPhoto] = useState(null), [thumbs, setThumbs] = useState({}), [sub, setSub] = useState("mine"), [adding, setAdding] = useState(false), [f, setF] = useState({ name: "", category: "home" }), [pos, setPos] = useState(null), [q, setQ] = useState(""), [res, setRes] = useState([]), [err, setErr] = useState(""), [fly, setFly] = useState(null);
   useEffect(() => { const t = q.trim(); if (t.length < 2) return setRes([]); const id = setTimeout(async () => setRes(await geocode(t)), 350); return () => clearTimeout(id); }, [q]);
+  useEffect(() => { const ps = places.filter((p) => p.photo_path); if (!ps.length) return setThumbs({}); supabase.storage.from("photos").createSignedUrls(ps.map((p) => p.photo_path), 3600).then(({ data }) => setThumbs(Object.fromEntries(ps.map((p, i) => [p.id, data?.[i]?.signedUrl])))); }, [places]);
   const isMine = (p) => !p.created_by || p.created_by === me.id;
   const list = places.filter((p) => (sub === "mine" ? isMine(p) : sub === "partner" ? !isMine(p) : p.favorite));
   async function save() {
     if (!pos || !f.name.trim()) return setErr("Pick a location and give it a name.");
-    const { error } = await supabase.from("places").insert({ couple_id: me.couple_id, created_by: me.id, name: f.name.trim(), category: f.category, lat: pos.lat, lng: pos.lng });
+    let photo_path = null;
+    if (photo) {
+      if (photo.size > 5 * 1024 * 1024) return setErr("Photo must be under 5 MB.");
+      photo_path = `${me.couple_id}/place-${Date.now()}-${photo.name.replace(/[^\w.-]/g, "_")}`;
+      const up = await supabase.storage.from("photos").upload(photo_path, photo, { contentType: photo.type });
+      if (up.error) return setErr(/row-level|violates/i.test(up.error.message) ? "Storage is full — free up space in Settings › Storage & Data." : up.error.message);
+    }
+    const { error } = await supabase.from("places").insert({ couple_id: me.couple_id, created_by: me.id, name: f.name.trim(), category: f.category, lat: pos.lat, lng: pos.lng, photo_path });
     if (error) return setErr(error.message);
-    setAdding(false); setPos(null); setF({ name: "", category: "home" }); setQ(""); setErr(""); loadPlaces();
+    setPhoto(null); setAdding(false); setPos(null); setF({ name: "", category: "home" }); setQ(""); setErr(""); loadPlaces();
   }
   const useHere = () => navigator.geolocation?.getCurrentPosition((p) => { const c = { lat: p.coords.latitude, lng: p.coords.longitude }; setPos(c); setFly({ ...c, zoom: 15, n: Date.now() }); }, () => setErr("Allow location access first."));
   return (
@@ -248,12 +256,13 @@ function Places({ me, partner, places, loadPlaces, mine, name, flyTo, goMap }) {
         <div className="row" style={{ marginBottom: 8 }}><button className="ghost" onClick={useHere}>◎ Use my current location</button><span className="muted">or tap the map</span></div>
         <MapView height={240} markers={pos ? [{ ...pos, emoji: "📍", label: "New place" }] : []} fly={fly} onClick={(ll) => setPos({ lat: ll.lat, lng: ll.lng })} />
         <input placeholder="Name (e.g. Home, College, Office)" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} style={{ marginTop: 10 }} />
+        <p className="muted" style={{ margin: "8px 0 0" }}>Attach a photo (optional)</p><input type="file" accept="image/*" onChange={(e) => setPhoto(e.target.files?.[0] || null)} />
         <div className="row" style={{ flexWrap: "wrap", margin: "6px 0" }}>{CATS.map(([k, i, l]) => <button key={k} className={f.category === k ? "" : "ghost"} style={{ padding: "8px 12px" }} onClick={() => setF({ ...f, category: k })}>{i} {l}</button>)}</div>
         {err && <p className="err">{err}</p>}
         <div className="row"><button onClick={save} disabled={!pos}>Save place</button><button className="ghost" onClick={() => { setAdding(false); setPos(null); setErr(""); }}>Cancel</button></div></div>}
       {list.map((p) => (
         <div className="card row" key={p.id}>
-          <span style={{ fontSize: 26 }}>{catIcon(p.category)}</span>
+          {thumbs[p.id] ? <img src={thumbs[p.id]} alt="" style={{ width: 54, height: 54, borderRadius: 14, objectFit: "cover" }} /> : <span style={{ fontSize: 26 }}>{catIcon(p.category)}</span>}
           <span style={{ flex: 1 }}><b>{p.name}</b><br /><span className="muted">{p.category}{mine ? " · " + fmtKm(hav(mine, p)) + " from you" : ""}</span></span>
           <button className="ghost" title="Favorite" onClick={async () => { await supabase.from("places").update({ favorite: !p.favorite }).eq("id", p.id); loadPlaces(); }}>{p.favorite ? "♥" : "♡"}</button>
           <button className="ghost" title="Show on map" onClick={() => goMap(p)}>🗺</button>

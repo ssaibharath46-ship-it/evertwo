@@ -115,3 +115,6 @@ alter publication supabase_realtime add table locations;
 
 -- Live map v2 (already applied; migration "evertwo_livemap_v2"):
 -- location_history (route tracking, 30-day cleanup via pg_cron), places.created_by/category/favorite.
+
+-- Premium features (already applied; migration "evertwo_future_letters_place_photos"):
+-- future_letters (sealed until unlock_at, enforced by RLS), places.photo_path.

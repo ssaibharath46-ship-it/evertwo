@@ -7,9 +7,25 @@ import { Calendar, Money } from "./More";
 import { Settings, LockScreen, applyPrefs, getPref } from "./SettingsHub";
 import { Photos, Period, Vault, setupVault, PairByPhone, CompleteProfile } from "./Extras";
 import { LiveMap, useShare, LocationPrompt } from "./LiveMap";
+import { FutureLetters, Journey } from "./Premium";
 import { Chat, Music, Games } from "./Deep";
 import { Reels, Stories, Snaps } from "./Social";
 
+function usePresence(me, tab) {
+  const [peer, setPeer] = useState(null);
+  const chRef = useRef(null), st = useRef({ tab, typing: false });
+  const track = () => { try { chRef.current?.track({ tab: st.current.tab, typing: st.current.typing, at: Date.now() }); } catch {} };
+  useEffect(() => {
+    if (!me?.couple_id) return;
+    const ch = supabase.channel("presence-" + me.couple_id, { config: { presence: { key: me.id } } }); chRef.current = ch;
+    ch.on("presence", { event: "sync" }, () => { const o = Object.entries(ch.presenceState()).find(([k]) => k !== me.id); setPeer(o ? o[1][0] : null); })
+      .subscribe((status) => { if (status === "SUBSCRIBED") track(); });
+    return () => { supabase.removeChannel(ch); chRef.current = null; setPeer(null); };
+  }, [me?.id, me?.couple_id]);
+  useEffect(() => { st.current.tab = tab; track(); }, [tab]);
+  const setTyping = (v) => { if (st.current.typing === v) return; st.current.typing = v; track(); };
+  return { peer, setTyping };
+}
 function TopBar() {
   const [on, setOn] = useState(false);
   useEffect(() => {
@@ -30,7 +46,7 @@ const MAIN = ["home", "chat", "call", "ai", "menu"];
 const TABS = [["daily","Daily Q","❓"],["notes","Notes","💌"],["memories","Memories","📖"],["bucket","Bucket","🪣"],["photos","Photos","📷"],["music","Music","🎵"],["games","Games","🎮"],["map","Live map","📍"],["calendar","Calendar","📅"],["places","Wishlist","🍽"],["money","Money","💰"],["routine","Routine","✅"],["study","Study","📚"],["surprises","Surprises","🎁"],["fights","Talk it out","🕊"],["period","Period","🌸"],["vault","Vault","🔒"],["myspace","My space","🧘"],["level","Level","⭐"],["search","Search","🔎"],["settings","Settings","⚙️"]];
 const SECTIONS = [
   ["Social", [["reels","Reels","🎬"],["stories","Stories","⭕"],["snaps","Snaps","👻"]]],
-  ["Us", [["level","Level","🏆"],["daily","Daily Q","❓"],["notes","Love notes","💌"],["fights","Talk it out","🕊"]]],
+  ["Us", [["level","Level","🏆"],["journey","Our journey","🗺"],["letters","Future letters","⏳"],["daily","Daily Q","❓"],["notes","Love notes","💌"],["fights","Talk it out","🕊"]]],
   ["Memories", [["memories","Memories","📖"],["photos","Photos","📷"],["globe","Globe","🌍"],["places","Places","🍽"]]],
   ["Plans", [["calendar","Calendar","📅"],["bucket","Bucket list","🌟"],["routine","Routine","✅"],["surprises","Surprises","🎁"],["money","Money","💰"],["map","Live map","📍"]]],
   ["Together", [["music","Music","🎵"],["games","Games","🎮"],["study","Study","📚"]]],
@@ -89,6 +105,7 @@ export default function App() {
   useEffect(() => { loadProfiles(); }, [loadProfiles]);
   const share = useShare(me);
   const [callReq, setCallReq] = useState(null);
+  const { peer, setTyping } = usePresence(me, tab);
   const startCall = (mode) => { setCallReq({ mode, ring: true, n: Date.now() }); setTab("call"); };
 
   if (locked) return <LockScreen onUnlock={() => setLocked(false)} />;
@@ -113,11 +130,13 @@ export default function App() {
       {!partner && <Invite coupleId={me.couple_id} onPaired={loadProfiles} />}
       <div className="screen" key={tab}>
         {switching && <div className="skelwrap">{[0, 1, 2, 3].map((i) => <div className="skelcard" key={i}><div className="skel line w40" /><div className="skel line" /><div className="skel line w70" /></div>)}</div>}
-      {tab === "home" && <Home me={me} partner={partner} setTab={setTab} />}
-      {tab === "chat" && <Chat me={me} partner={partner} onCall={startCall} />}
+      {tab === "home" && <Home me={me} partner={partner} setTab={setTab} peer={peer} />}
+      {tab === "chat" && <Chat me={me} partner={partner} onCall={startCall} peer={peer} onTyping={setTyping} />}
       {tab === "reels" && <Reels me={me} partner={partner} />}
       {tab === "stories" && <Stories me={me} partner={partner} />}
       {tab === "snaps" && <Snaps me={me} partner={partner} />}
+      {tab === "letters" && <FutureLetters me={me} partner={partner} />}
+      {tab === "journey" && <Journey me={me} />}
       {tab === "places" && <Places me={me} />}
       {tab === "search" && <Search />}
       {tab === "level" && <Level />}
@@ -263,7 +282,7 @@ function Invite({ coupleId, onPaired }) {
 
 const QUOTES = ["Distance means so little when someone means everything.", "Every love story is beautiful, but ours is my favourite.", "Wherever you are, my heart is with you.", "You are my today and all of my tomorrows.", "Together is my favourite place to be.", "Two hearts, one story, endless chapters.", "In a sea of people, my eyes will always search for you."];
 const TOAST = { hug: ["🤗", "A hug is waiting for you"], touch: ["💞", "Your partner is thinking of you"], miss: ["💓", "Someone misses you"], call_voice: ["📞", "Incoming voice call"], call_video: ["🎥", "Incoming video call"] };
-function Home({ me, partner, setTab }) {
+function Home({ me, partner, setTab, peer }) {
   const [moods, setMoods] = useState({});
   const [ann, setAnn] = useState(null);
   const [events, setEvents] = useState([]);
@@ -306,7 +325,7 @@ function Home({ me, partner, setTab }) {
           <div className="heart">❤️</div>
           <div><div className="avatar b">{ini(partner?.name)}</div><div className="muted">{partner?.name || "Partner"}</div><div style={{ fontSize: 24 }}>{(partner && moods[partner.id]) || "·"}</div></div>
         </div>
-        <span className="pill">{partner ? "● Synced" : "○ Waiting for partner"}</span>
+        <span className="pill">{peer ? `● Online · ${(META[peer.tab] || [])[1] || "in the app"}` : partner ? "○ Offline" : "○ Waiting for partner"}</span>
         <p className="muted" style={{ marginTop: 14 }}>{greet}, {me.name} 👋</p>
         <h1 className="display" style={{ fontSize: 30 }}>Love grows stronger with every <em>heartbeat</em>.</h1>
         <div className="quote">{quote}</div>
@@ -323,8 +342,12 @@ function Home({ me, partner, setTab }) {
       </div>
       <div className="card"><p className="muted">How are you feeling?</p><div className="moods row">{MOODS.map((m) => <button key={m} onClick={() => setMood(m)}>{m}</button>)}</div></div>
       <div className="card">
-        <div className="row" style={{ justifyContent: "space-between" }}><h2>Coming up</h2><button className="ghost" onClick={() => setTab("calendar")}>Calendar ›</button></div>
-        {events.length ? events.map((e) => <p key={e.id}>📅 <b>{e.title}</b> <span className="muted">· {e.starts_on}</span></p>) : <p className="muted">Nothing planned yet — add a date night!</p>}
+        <div className="row" style={{ justifyContent: "space-between" }}><h2>Countdown ⏳</h2><button className="ghost" onClick={() => setTab("calendar")}>Calendar ›</button></div>
+        {(() => {
+          const t0 = new Date(new Date().toLocaleDateString("en-CA") + "T00:00:00");
+          const items = [...(ann && next !== null ? [{ t: "Anniversary", d: next, e: "💕" }] : []), ...events.map((e) => ({ t: e.title, d: Math.round((new Date(e.starts_on + "T00:00:00") - t0) / 864e5), e: e.kind === "birthday" ? "🎂" : e.kind === "meetup" ? "💑" : "📅" }))].sort((a, b) => a.d - b.d).slice(0, 4);
+          return items.length ? <div className="cds">{items.map((c, i) => <div className="cd" key={i}><b>{c.d === 0 ? "🎉" : c.d}</b><span>{c.d === 0 ? "Today!" : c.d === 1 ? "day" : "days"}</span><small>{c.e} {c.t}</small></div>)}</div> : <p className="muted">Nothing planned yet — add a date night or your anniversary!</p>;
+        })()}
       </div>
       <div className="card"><p className="muted">Our anniversary</p><input type="date" value={ann || ""} onChange={(e) => saveAnn(e.target.value)} /></div>
     </div>
