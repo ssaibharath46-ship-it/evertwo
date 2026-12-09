@@ -264,3 +264,49 @@ h3::after{content:"";position:absolute;left:4px;bottom:0;width:34px;height:2px;b
 .cd{display:flex;flex-direction:column;align-items:center;text-align:center;padding:14px 8px;border-radius:18px;background:linear-gradient(160deg,rgba(216,27,143,.18),rgba(255,255,255,.04));border:1px solid var(--line)}
 .cd b{font-family:"DM Serif Display",Georgia,serif;font-weight:400;font-size:34px;line-height:1}
 .cd span{font-size:12px;color:var(--mute);margin:2px 0 6px}.cd small{font-size:12.5px}
+
+/* ---- Moments / Hangout / rewards (merged sections) ---- */
+.hangbg{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center}
+.hang{width:min(100%,560px);max-height:82vh;overflow:auto;padding:16px 16px calc(18px + env(safe-area-inset-bottom,0px));border-radius:26px 26px 0 0;background:#25091c;border:1px solid var(--line)}
+.hang.dock{position:absolute;left:8px;right:8px;bottom:92px;width:auto;max-height:calc(100% - 110px);z-index:5;border-radius:22px;background:rgba(37,9,28,.94);backdrop-filter:blur(10px)}
+.invite{position:fixed;top:calc(10px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);z-index:80;width:min(94vw,460px);display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:18px;background:#3a0e2b;border:1px solid var(--line);box-shadow:0 10px 30px rgba(0,0,0,.5)}
+
+/* ---- merged from my build: notification bell, light theme, pings, etc. ---- */
+/* ===================== notification bell ===================== */
+.bell{position:relative;padding:8px 13px}
+.badge{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#ef4444;color:#fff;font-size:11px;display:grid;place-items:center;font-weight:700}
+/* ===================== LIGHT THEME ===================== */
+html[data-theme="light"]{--bg:#fdf4f9;--ink:#2a0a1d;--mute:rgba(42,10,29,.62);--card:rgba(255,255,255,.72);--card2:rgba(255,255,255,.95);--line:rgba(130,20,90,.16)}
+html[data-theme="light"] body{color:var(--ink);background:radial-gradient(900px 380px at 50% -8%,rgba(255,150,205,.7),transparent 70%),#fdf4f9 fixed}
+html[data-theme="light"] body::before{opacity:.45}
+html[data-theme="light"] .card{background:linear-gradient(160deg,#fff,rgba(255,255,255,.72));box-shadow:0 6px 22px rgba(130,20,90,.1)}
+html[data-theme="light"] .card:hover{box-shadow:0 12px 32px rgba(130,20,90,.18),0 0 0 1px rgba(216,27,143,.25)}
+html[data-theme="light"] input,html[data-theme="light"] textarea,html[data-theme="light"] select{background:rgba(255,255,255,.9);color:var(--ink)}
+html[data-theme="light"] input:focus,html[data-theme="light"] textarea:focus,html[data-theme="light"] select:focus{background:#fff}
+html[data-theme="light"] button.ghost{color:var(--ink);background:rgba(255,255,255,.85)}
+html[data-theme="light"] button.ghost:hover{background:#fff}
+html[data-theme="light"] nav,html[data-theme="light"] .composer,html[data-theme="light"] .chathead,html[data-theme="light"] .delbar,html[data-theme="light"] .sheet{background:rgba(255,255,255,.94);color:var(--ink)}
+html[data-theme="light"] .side,html[data-theme="light"] .side.open{background:rgba(255,255,255,.9)}
+html[data-theme="light"] nav button,html[data-theme="light"] .sidebtn{color:var(--mute)}
+html[data-theme="light"] nav button.on,html[data-theme="light"] .sidebtn.on{color:#8A0E5F;background:rgba(216,27,143,.14)}
+html[data-theme="light"] .bub{background:#fff;color:var(--ink);box-shadow:0 1px 4px rgba(130,20,90,.15)}
+html[data-theme="light"] .bub.me{color:#fff}
+html[data-theme="light"] .chatbg{background:radial-gradient(circle at 20% 10%,rgba(216,27,143,.08),transparent 40%),rgba(255,255,255,.4)}
+html[data-theme="light"] .skelwrap{background:#fdf4f9}
+html[data-theme="light"] .toast{background:rgba(253,244,249,.8)}
+html[data-theme="light"] .toast>div{background:#fff;color:var(--ink)}
+html[data-theme="light"] .slist{background:rgba(255,255,255,.8)}
+html[data-theme="light"] .srow .sico,html[data-theme="light"] .pill{background:rgba(216,27,143,.1)}
+html[data-theme="light"] .replybar,html[data-theme="light"] .dsep span{background:rgba(255,255,255,.9)}
+html[data-theme="light"] .moods button,html[data-theme="light"] .love button{background:#fff;color:var(--ink)}
+html[data-theme="light"] .grid button{color:var(--ink)}
+html[data-theme="light"] .topbar{background:rgba(0,0,0,.05)}
+html[data-theme="light"] .avatar{color:#fff}
+html[data-theme="light"] .seg button{color:var(--mute)}
+html[data-theme="light"] .seg button.on{color:#fff}
+html[data-theme="light"] .callstage .muted,html[data-theme="light"] .callstage h2{color:#fff}
+/* pinged spots on the shared globe */
+@keyframes ping{0%{filter:drop-shadow(0 0 0 rgba(216,27,143,.9))}70%{filter:drop-shadow(0 0 18px rgba(216,27,143,0))}100%{filter:drop-shadow(0 0 0 rgba(216,27,143,0))}}
+.pulsemk{animation:ping 1.3s ease-out infinite;border-radius:50%}
+html[data-theme="light"] .hang,html[data-theme="light"] .hang.dock{background:#fff;color:var(--ink)}
+html[data-theme="light"] .invite{background:#fff;color:var(--ink)}

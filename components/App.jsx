@@ -2,14 +2,19 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { supabase, onBusy, getPending } from "../lib/supabase";
-import { Places, Search, Level, MySpace, Study, Fights, Surprises, Routine } from "./Rest";
+import { Search, MySpace, Study, Fights, Surprises, Routine } from "./Rest";
+import { Level } from "./Level";
+import { MemoriesHub } from "./MemoriesHub";
+import { Moments } from "./Moments";
+import { Hangout, parseInvite } from "./Hangout";
+import { cachedLevel, refreshLevel, currentTitle, activeRing, ringStyle } from "./rewards";
 import { Calendar, Money } from "./More";
-import { Settings, LockScreen, applyPrefs, getPref } from "./SettingsHub";
-import { Photos, Period, Vault, setupVault, PairByPhone, CompleteProfile } from "./Extras";
+import { Settings, LockScreen, applyPrefs, getPref, setPref } from "./SettingsHub";
+import { useNotifs, NotificationCenter, ActivityHistory } from "./Inbox";
+import { Period, setupVault, PairByPhone, CompleteProfile } from "./Extras";
 import { LiveMap, useShare, LocationPrompt } from "./LiveMap";
 import { FutureLetters, Journey } from "./Premium";
-import { Chat, Music, Games } from "./Deep";
-import { Reels, Stories, Snaps } from "./Social";
+import { Chat } from "./Deep";
 
 function usePresence(me, tab) {
   const [peer, setPeer] = useState(null);
@@ -43,15 +48,14 @@ function useCount(n) {
   return v;
 }
 const MAIN = ["home", "chat", "call", "ai", "menu"];
-const TABS = [["daily","Daily Q","❓"],["notes","Notes","💌"],["memories","Memories","📖"],["bucket","Bucket","🪣"],["photos","Photos","📷"],["music","Music","🎵"],["games","Games","🎮"],["map","Live map","📍"],["calendar","Calendar","📅"],["places","Wishlist","🍽"],["money","Money","💰"],["routine","Routine","✅"],["study","Study","📚"],["surprises","Surprises","🎁"],["fights","Talk it out","🕊"],["period","Period","🌸"],["vault","Vault","🔒"],["myspace","My space","🧘"],["level","Level","⭐"],["search","Search","🔎"],["settings","Settings","⚙️"]];
 const SECTIONS = [
-  ["Social", [["reels","Reels","🎬"],["stories","Stories","⭕"],["snaps","Snaps","👻"]]],
-  ["Us", [["level","Level","🏆"],["journey","Our journey","🗺"],["letters","Future letters","⏳"],["daily","Daily Q","❓"],["notes","Love notes","💌"],["fights","Talk it out","🕊"]]],
-  ["Memories", [["memories","Memories","📖"],["photos","Photos","📷"],["globe","Globe","🌍"],["places","Places","🍽"]]],
-  ["Plans", [["calendar","Calendar","📅"],["bucket","Bucket list","🌟"],["routine","Routine","✅"],["surprises","Surprises","🎁"],["money","Money","💰"],["map","Live map","📍"]]],
-  ["Together", [["music","Music","🎵"],["games","Games","🎮"],["study","Study","📚"]]],
-  ["My space", [["myspace","My space","🧘"],["period","Period","🌸"],["vault","Vault","🔒"],["search","Search","🔎"],["settings","Settings","⚙️"]]],
+  ["Us", [["level","Level","🏆"],["activity","Activity","🕘"],["journey","Our journey","🗺"],["letters","Future letters","⏳"],["daily","Daily Q","❓"],["notes","Love notes","💌"],["fights","Talk it out","🕊"]]],
+  ["Plans & memories", [["memories","Memories","📖"],["calendar","Calendar","📅"],["bucket","Bucket list","🌟"],["routine","Routine","✅"],["surprises","Surprises","🎁"],["money","Money","💰"],["map","Live map","📍"]]],
+  ["Together", [["moments","Moments","📸"],["hangout","Date / Hangout","🎮"],["study","Study","📚"]]],
+  ["My space", [["myspace","My space","🧘"],["period","Period","🌸"],["search","Search","🔎"],["settings","Settings","⚙️"]]],
 ];
+/* Old section names still work (e.g. from links or the live map): they open the merged page on the right tab. */
+const ALIAS = { reels: ["moments", "video"], stories: ["moments", "all"], snaps: ["moments", "snap"], photos: ["memories", "photos"], globe: ["memories", "globe"], places: ["memories", "places"], music: ["hangout", "listen"], games: ["hangout", "games"], vault: ["myspace", "vault"] };
 const META = { chat: ["💬", "Chat"], call: ["📞", "Video call"], ai: ["🤖", "Twin AI"], ...Object.fromEntries(SECTIONS.flatMap(([, i]) => i.map(([k, l, e]) => [k, [e, l]]))) };
 const MOODS = ["😍", "😊", "😌", "😴", "😢", "😡"];
 
@@ -63,6 +67,9 @@ export default function App() {
   const [loaded, setLoaded] = useState(false);
   const [locked, setLocked] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
+  const [start, setStart] = useState(null), [hangReq, setHangReq] = useState(null), [invite, setInvite] = useState(null);
+  const nav = (k) => { const a = ALIAS[k]; if (a) { setStart({ tab: a[0], sub: a[1] }); setTab(a[0]); } else { setStart(null); setTab(k); } };
+  const sub = (t) => (start && start.tab === t ? start.sub : undefined);
   const [switching, setSwitching] = useState(false);
   useEffect(() => {
     setSwitching(true);
@@ -88,6 +95,19 @@ export default function App() {
   }, [me?.id, me?.couple_id]);
 
   useEffect(() => {
+    if (!me?.couple_id) return;
+    let t;
+    const ch = supabase.channel("invites").on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, (p) => {
+      if (p.new.sender_id === me.id) return;
+      const inv = parseInvite(p.new.body); if (!inv) return;
+      setInvite(inv); clearTimeout(t); t = setTimeout(() => setInvite(null), 25000);
+    }).subscribe();
+    return () => { clearTimeout(t); supabase.removeChannel(ch); };
+  }, [me?.id, me?.couple_id]);
+  useEffect(() => { if (!hangReq) return; const t = setTimeout(() => setHangReq(null), 600); return () => clearTimeout(t); }, [hangReq]); // one-shot request
+  const joinInvite = (inv) => { setInvite(null); setHangReq({ ...inv, n: Date.now() }); if (tab !== "call" && tab !== "hangout") setTab("chat"); };
+
+  useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session)).catch(() => setSession(null));
     const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
     return () => sub.subscription.unsubscribe();
@@ -106,6 +126,8 @@ export default function App() {
   const share = useShare(me);
   const [callReq, setCallReq] = useState(null);
   const { peer, setTyping } = usePresence(me, tab);
+  const nf = useNotifs(me, partner);
+  const [bell, setBell] = useState(false);
   const startCall = (mode) => { setCallReq({ mode, ring: true, n: Date.now() }); setTab("call"); };
 
   if (locked) return <LockScreen onUnlock={() => setLocked(false)} />;
@@ -118,55 +140,54 @@ export default function App() {
   return (
     <div className={"wrap" + (navOpen ? " navopen" : "")}>
       <TopBar />
+      {bell && <NotificationCenter nf={nf} partner={partner} onGo={nav} onClose={() => setBell(false)} onHistory={() => nav("activity")} />}
       <LocationPrompt share={share} partner={partner} />
       {navOpen && <div className="sidebg" onClick={() => setNavOpen(false)} />}
       <aside className={"side" + (navOpen ? " open" : "")}>
         <div className="brand" style={{ marginBottom: 14 }}><div className="logo">♥</div><span className="brandtxt">Evertwo</span></div>
         {[["Main", [["home", "Home", "🏠"], ["chat", "Chat", "💬"], ["call", "Video call", "📞"], ["ai", "Twin AI", "🤖"]]], ...SECTIONS].map(([t, items]) => (
-          <div key={t}><h3>{t}</h3>{items.map(([k, l, e]) => <button key={k} className={"sidebtn" + (tab === k ? " on" : "")} title={l} onClick={() => { setTab(k); if (window.innerWidth < 900) setNavOpen(false); }}><span className="si">{e}</span><span className="sl">{l}</span></button>)}</div>
+          <div key={t}><h3>{t}</h3>{items.map(([k, l, e]) => <button key={k} className={"sidebtn" + (tab === k ? " on" : "")} title={l} onClick={() => { nav(k); if (window.innerWidth < 900) setNavOpen(false); }}><span className="si">{e}</span><span className="sl">{l}</span></button>)}</div>
         ))}
       </aside>
-      <div className="top"><div className="brand"><button className="ghost menubtn" onClick={() => setNavOpen(!navOpen)} aria-label="Menu">☰</button><div className="logo">♥</div>Evertwo</div><button className="ghost" onClick={() => setTab("settings")}>⚙️</button></div>
+      <div className="top"><div className="brand"><button className="ghost menubtn" onClick={() => setNavOpen(!navOpen)} aria-label="Menu">☰</button><div className="logo">♥</div>Evertwo</div><div className="row"><button className="ghost" title="Light / dark" onClick={() => setPref("theme", document.documentElement.dataset.theme === "light" ? "dark" : "light")}>🌓</button>
+        <button className="ghost bell" title="Notifications" onClick={() => setBell(true)}>🔔{nf.unread > 0 && <b className="badge">{nf.unread > 9 ? "9+" : nf.unread}</b>}</button>
+        <button className="ghost" onClick={() => nav("settings")}>⚙️</button></div></div>
       {!partner && <Invite coupleId={me.couple_id} onPaired={loadProfiles} />}
+      {invite && <div className="invite"><span style={{ flex: 1 }}>{invite.panel === "listen" ? "🎵" : "🎮"} {partner?.name || "Your partner"} wants to {invite.label}</span><button style={{ padding: "6px 14px" }} onClick={() => joinInvite(invite)}>Join</button><button className="ghost" style={{ padding: "6px 10px" }} onClick={() => setInvite(null)}>✕</button></div>}
       <div className="screen" key={tab}>
         {switching && <div className="skelwrap">{[0, 1, 2, 3].map((i) => <div className="skelcard" key={i}><div className="skel line w40" /><div className="skel line" /><div className="skel line w70" /></div>)}</div>}
-      {tab === "home" && <Home me={me} partner={partner} setTab={setTab} peer={peer} />}
-      {tab === "chat" && <Chat me={me} partner={partner} onCall={startCall} peer={peer} onTyping={setTyping} />}
-      {tab === "reels" && <Reels me={me} partner={partner} />}
-      {tab === "stories" && <Stories me={me} partner={partner} />}
-      {tab === "snaps" && <Snaps me={me} partner={partner} />}
+      {tab === "home" && <Home me={me} partner={partner} setTab={nav} peer={peer} />}
+      {tab === "chat" && <Chat me={me} partner={partner} onCall={startCall} peer={peer} onTyping={setTyping} hangReq={hangReq} />}
+      {tab === "moments" && <Moments me={me} partner={partner} start={sub("moments")} />}
+      {tab === "hangout" && <Hangout me={me} partner={partner} req={hangReq || (sub("hangout") ? { panel: sub("hangout"), n: 1 } : null)} />}
+      {tab === "activity" && <ActivityHistory me={me} partner={partner} />}
       {tab === "letters" && <FutureLetters me={me} partner={partner} />}
       {tab === "journey" && <Journey me={me} />}
-      {tab === "places" && <Places me={me} />}
       {tab === "search" && <Search />}
-      {tab === "level" && <Level />}
-      {tab === "myspace" && <MySpace me={me} />}
+      {tab === "level" && <Level me={me} partner={partner} go={nav} />}
+      {tab === "myspace" && <MySpace me={me} start={sub("myspace")} />}
       {tab === "study" && <Study me={me} partner={partner} />}
       {tab === "fights" && <Fights me={me} />}
       {tab === "surprises" && <Surprises me={me} />}
       {tab === "routine" && <Routine me={me} partner={partner} />}
-      {tab === "menu" && SECTIONS.map(([t, items]) => <div key={t}><h3>{t}</h3><div className="grid">{items.map(([k, l, e]) => <button key={k} onClick={() => setTab(k)}><span>{e}</span>{l}</button>)}</div></div>)}
+      {tab === "menu" && SECTIONS.map(([t, items]) => <div key={t}><h3>{t}</h3><div className="grid">{items.map(([k, l, e]) => <button key={k} onClick={() => nav(k)}><span>{e}</span>{l}</button>)}</div></div>)}
       {tab !== "home" && tab !== "menu" && META[tab] && <div className="pagehead">{!MAIN.includes(tab) && <button className="ghost" onClick={() => setTab("menu")}>‹</button>}<h2>{META[tab][0]} {META[tab][1]}</h2></div>}
       {tab === "menu" && <h2 style={{ marginBottom: 0 }}>Everything together ✨</h2>}
       {tab === "calendar" && <Calendar me={me} />}
       {tab === "money" && <Money me={me} partner={partner} />}
       {tab === "settings" && <Settings me={me} partner={partner} onChange={loadProfiles} />}
-      {tab === "photos" && <Photos me={me} />}
-      {tab === "music" && <Music me={me} partner={partner} />}
-      {tab === "games" && <Games me={me} partner={partner} />}
       {tab === "period" && <Period me={me} partner={partner} />}
-      {tab === "vault" && <Vault me={me} />}
       {tab === "ai" && <TwinAI />}
-      {tab === "map" && <LiveMap me={me} partner={partner} share={share} go={setTab} onCall={startCall} />}
-      {tab === "call" && <Call me={me} partner={partner} req={callReq} onUsed={() => setCallReq(null)} />}
+      {tab === "map" && <LiveMap me={me} partner={partner} share={share} go={nav} onCall={startCall} />}
+      {tab === "call" && <Call me={me} partner={partner} req={callReq} onUsed={() => setCallReq(null)} hangReq={hangReq} />}
       {tab === "daily" && <Daily me={me} partner={partner} />}
       {tab === "notes" && <Notes me={me} />}
-      {tab === "memories" && <Memories me={me} />}
+      {tab === "memories" && <MemoriesHub me={me} partner={partner} start={sub("memories")} />}
       {tab === "bucket" && <Bucket me={me} />}
       </div>
       <nav>
         {[["home", "🏠", "Home"], ["chat", "💬", "Chat"], ["call", "📞", "Call"], ["ai", "🤖", "Twin"], ["menu", "☰", "More"]].map(([k, i, l]) => (
-          <button key={k} className={tab === k || (k === "menu" && !MAIN.includes(tab)) ? "on" : ""} onClick={() => setTab(k)}><span>{i}</span>{l}</button>
+          <button key={k} className={tab === k || (k === "menu" && !MAIN.includes(tab)) ? "on" : ""} onClick={() => nav(k)}><span>{i}</span>{l}</button>
         ))}
       </nav>
       {toast && (toast.startsWith("call_")
@@ -231,7 +252,7 @@ function Auth() {
         {mode === "up" && <>
           <input type="password" inputMode="numeric" placeholder="Secret Vault PIN (4–8 digits)" value={f.pin} onChange={set("pin")} required />
           <input type="password" inputMode="numeric" placeholder="Confirm Vault PIN" value={f.pin2} onChange={set("pin2")} required />
-          <p className="muted">The Vault PIN locks your private notes. If you forget it, they can’t be recovered — not even by us.</p></>}
+          <p className="muted">The Vault PIN locks your private notes and photos. If you forget it, they can’t be recovered — not even by us.</p></>}
         {msg && <p className={msg.startsWith("Account created") ? "muted" : "err"}>{msg}</p>}
         <button style={{ width: "100%", marginTop: 8 }} disabled={busy}>{busy ? "Please wait…" : mode === "in" ? "Sign in" : "Create account"}</button>
       </form>
@@ -289,7 +310,8 @@ function Home({ me, partner, setTab, peer }) {
   const [hugs, setHugs] = useState(0);
   const [sent, setSent] = useState("");
   const [burst, setBurst] = useState(null);
-  const [store, setStore] = useState(null);
+  const [store, setStore] = useState(null), [lv, setLv] = useState(() => cachedLevel());
+  useEffect(() => { refreshLevel().then((c) => c && setLv(c)); }, []);
   useEffect(() => {
     supabase.from("couples").select("anniversary").eq("id", me.couple_id).single().then(({ data }) => setAnn(data?.anniversary || ""));
     supabase.from("events").select("*").gte("starts_on", new Date().toLocaleDateString("en-CA")).order("starts_on").limit(3).then(({ data }) => setEvents(data || []));
@@ -321,10 +343,11 @@ function Home({ me, partner, setTab, peer }) {
         <div className="floaty">{[8, 22, 36, 52, 66, 80, 92].map((l, i) => <span key={i} className="fh" style={{ left: l + "%", animationDelay: i * 0.9 + "s", fontSize: 12 + (i % 3) * 6 }}>♥</span>)}</div>
         {burst && <div className="burst">{burst}</div>}
         <div className="pair">
-          <div><div className="avatar">{ini(me.name)}</div><div className="muted">{me.name}</div><div style={{ fontSize: 24 }}>{moods[me.id] || "·"}</div></div>
+          <div><div className="avatar" style={ringStyle(activeRing(lv?.lvl || 1), false)}>{ini(me.name)}</div><div className="muted">{me.name}</div><div style={{ fontSize: 24 }}>{moods[me.id] || "·"}</div></div>
           <div className="heart">❤️</div>
-          <div><div className="avatar b">{ini(partner?.name)}</div><div className="muted">{partner?.name || "Partner"}</div><div style={{ fontSize: 24 }}>{(partner && moods[partner.id]) || "·"}</div></div>
+          <div><div className="avatar b" style={ringStyle(activeRing(lv?.lvl || 1), true)}>{ini(partner?.name)}</div><div className="muted">{partner?.name || "Partner"}</div><div style={{ fontSize: 24 }}>{(partner && moods[partner.id]) || "·"}</div></div>
         </div>
+        {lv && <span className="pill" style={{ marginRight: 6, cursor: "pointer" }} onClick={() => setTab("level")}>⭐ Level {lv.lvl} · {currentTitle(lv.lvl)[1]}</span>}
         <span className="pill">{peer ? `● Online · ${(META[peer.tab] || [])[1] || "in the app"}` : partner ? "○ Offline" : "○ Waiting for partner"}</span>
         <p className="muted" style={{ marginTop: 14 }}>{greet}, {me.name} 👋</p>
         <h1 className="display" style={{ fontSize: 30 }}>Love grows stronger with every <em>heartbeat</em>.</h1>
@@ -351,34 +374,6 @@ function Home({ me, partner, setTab, peer }) {
       </div>
       <div className="card"><p className="muted">Our anniversary</p><input type="date" value={ann || ""} onChange={(e) => saveAnn(e.target.value)} /></div>
     </div>
-  );
-}
-
-function Memories({ me }) {
-  const [list, setList] = useState([]);
-  const [f, setF] = useState({ title: "", note: "", happened_on: "" });
-  const load = () => supabase.from("memories").select("*").order("happened_on", { ascending: false }).then(({ data }) => setList(data || []));
-  useEffect(() => { load(); }, []);
-  async function add(e) {
-    e.preventDefault();
-    await supabase.from("memories").insert({ title: f.title, note: f.note, happened_on: f.happened_on || undefined, couple_id: me.couple_id, author_id: me.id });
-    setF({ title: "", note: "", happened_on: "" }); load();
-  }
-  return (
-    <>
-      <form className="card" onSubmit={add}>
-        <input placeholder="Title" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} required />
-        <textarea placeholder="What happened?" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />
-        <input type="date" value={f.happened_on} onChange={(e) => setF({ ...f, happened_on: e.target.value })} />
-        <button>Save memory</button>
-      </form>
-      {list.map((m) => (
-        <div className="card" key={m.id}>
-          <h2>{m.title}</h2><p className="muted">{m.happened_on}</p><p>{m.note}</p>
-          <button className="ghost" onClick={async () => { await supabase.from("memories").delete().eq("id", m.id); load(); }}>Delete</button>
-        </div>
-      ))}
-    </>
   );
 }
 
@@ -451,6 +446,7 @@ function Daily({ me, partner }) {
 function Notes({ me }) {
   const [list, setList] = useState([]);
   const [text, setText] = useState("");
+  const [when, setWhen] = useState("");
   useEffect(() => {
     const load = () => supabase.from("love_notes").select("*").order("created_at", { ascending: false }).then(({ data }) => setList(data || []));
     load();
@@ -459,17 +455,20 @@ function Notes({ me }) {
   }, []);
   async function add(e) {
     e.preventDefault(); if (!text.trim()) return;
-    await supabase.from("love_notes").insert({ body: text.trim(), couple_id: me.couple_id, author_id: me.id }); setText("");
+    const at = when ? new Date(when) : null;
+    if (at && at <= new Date()) return alert("Pick a time in the future, or leave it empty to send now.");
+    await supabase.from("love_notes").insert({ body: text.trim(), couple_id: me.couple_id, author_id: me.id, ...(at ? { deliver_at: at.toISOString() } : {}) }); setText(""); setWhen("");
   }
   return (
     <>
       <form className="card" onSubmit={add}>
         <textarea placeholder="Leave a love note for your partner…" value={text} onChange={(e) => setText(e.target.value)} />
-        <button>Send note 💌</button>
+        <p className="muted" style={{ margin: "6px 0 0" }}>⏰ Send later (optional)</p><input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
+        <button>{when ? "Schedule note ⏰" : "Send note 💌"}</button>
       </form>
       {list.map((n) => (
         <div className="card" key={n.id}>
-          <p className="muted">{n.author_id === me.id ? "You" : "Your partner"} · {new Date(n.created_at).toLocaleString()}</p>
+          <p className="muted">{n.author_id === me.id ? "You" : "Your partner"} · {new Date(n.created_at).toLocaleString()}{n.author_id === me.id && new Date(n.deliver_at) > new Date() ? <b style={{ color: "var(--accent)" }}> · ⏰ scheduled for {new Date(n.deliver_at).toLocaleString()}</b> : ""}</p>
           <p>{n.body}</p>
           {n.author_id === me.id && <button className="ghost" onClick={() => supabase.from("love_notes").delete().eq("id", n.id)}>Delete</button>}
         </div>
@@ -478,7 +477,9 @@ function Notes({ me }) {
   );
 }
 
-function Call({ me, partner, req, onUsed }) {
+function Call({ me, partner, req, onUsed, hangReq }) {
+  const [hang, setHang] = useState(null);
+  useEffect(() => { if (hangReq?.n) setHang({ ...hangReq }); }, [hangReq?.n]);
   const roomRef = useRef(null), remoteBox = useRef(null), localBox = useRef(null), cancelRef = useRef(false);
   const [state, setState] = useState("idle"), [kind, setKind] = useState("video");
   const [err, setErr] = useState(""), [mic, setMic] = useState(true), [cam, setCam] = useState(false), [share, setShare] = useState(false);
@@ -569,8 +570,10 @@ function Call({ me, partner, req, onUsed }) {
           <button className={mic ? "" : "off"} title="Mute" onClick={() => { lp().setMicrophoneEnabled(!mic); setMic(!mic); }}>{mic ? "🎤" : "🔇"}</button>
           <button className={cam ? "" : "off"} title={cam ? "Camera off" : "Turn camera on"} onClick={async () => { await lp().setCameraEnabled(!cam); setCam(!cam); if (!cam) setKind("video"); }}>{cam ? "📷" : "🚫"}</button>
           {kind === "video" && <button className={share ? "off" : ""} title="Share screen" onClick={async () => { try { await lp().setScreenShareEnabled(!share); setShare(!share); } catch {} }}>🖥</button>}
+          <button title="Date / Hangout: games, truth or dare, listen together" onClick={() => setHang(hang ? null : { panel: "games", n: Date.now() })}>🎮</button>
           <button className="end" title="End call" onClick={leave}>📞</button>
         </div>)}
+      {hang && <div className="hang dock"><Hangout me={me} partner={partner} req={hang} dock onClose={() => setHang(null)} /></div>}
     </div>
   );
 }

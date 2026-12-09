@@ -118,3 +118,7 @@ alter publication supabase_realtime add table locations;
 
 -- Premium features (already applied; migration "evertwo_future_letters_place_photos"):
 -- future_letters (sealed until unlock_at, enforced by RLS), places.photo_path.
+
+-- Batch 10 (already applied; migration "evertwo_batch10_activity_albums_sync"):
+-- activities + notifications (filled by triggers via log_activity()), scheduled love notes (deliver_at, cron),
+-- reel emoji reactions (reel_likes.emoji) + reel_saves, albums + photos.album_id, now_playing.playing/position.

@@ -1,13 +1,15 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { supabase, friendlyErr } from "../lib/supabase";
-import { Games as Classic } from "./Extras";
+import { Hangout, parseInvite } from "./Hangout";
 
 const EMO = ["❤️", "😂", "😍", "👍", "😮", "😢"];
 
 /* ---------- Chat ---------- */
 const dayLabel = (d) => { const x = new Date(d), t = new Date(), y = new Date(Date.now() - 864e5); const k = (a) => a.toLocaleDateString("en-CA"); return k(x) === k(t) ? "Today" : k(x) === k(y) ? "Yesterday" : x.toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }); };
-export function Chat({ me, partner, onCall, peer, onTyping }) {
+export function Chat({ me, partner, onCall, peer, onTyping, hangReq }) {
+  const [hang, setHang] = useState(hangReq ? { ...hangReq } : null);
+  useEffect(() => { if (hangReq?.n) setHang({ ...hangReq }); }, [hangReq?.n]);
   const typingT = useRef(null);
   const [msgs, setMsgs] = useState([]);
   const [urls, setUrls] = useState({});
@@ -89,6 +91,7 @@ export function Chat({ me, partner, onCall, peer, onTyping }) {
       <div className="chathead">
         <div className="avatar b" style={{ width: 42, height: 42, fontSize: 18 }}>{(partner?.name || "?").charAt(0).toUpperCase()}</div>
         <div style={{ flex: 1 }}><b>{partner?.name || "Waiting for partner"}</b><div className="muted" style={{ fontSize: 12 }}>{peer?.typing ? <i style={{ color: "#f9a8d4" }}>typing…</i> : peer ? "● Online" : partner ? "○ Offline" : "Share your invite code"}</div></div>
+        <button className="ghost" title="Date / Hangout: games, truth or dare, listen together" disabled={!partner} onClick={() => setHang({ panel: "games", n: Date.now() })}>🎮</button>
         <button className="ghost" title="Voice call" disabled={!partner} onClick={() => onCall?.("voice")}>📞</button>
         <button className="ghost" title="Video call" disabled={!partner} onClick={() => onCall?.("video")}>🎥</button>
       </div>
@@ -106,6 +109,7 @@ export function Chat({ me, partner, onCall, peer, onTyping }) {
                   {m.image_path && (urls[m.id] ? <img src={urls[m.id]} alt="" style={{ maxWidth: "100%", borderRadius: 14, display: "block" }} /> : <span className="muted">Loading photo…</span>)}
                   {m.audio_path && (aurls[m.id] ? <audio controls preload="none" src={aurls[m.id]} style={{ width: 230, maxWidth: "100%" }} onClick={(e) => e.stopPropagation()} /> : <span className="muted">🎤 Loading…</span>)}
                   {!m.image_path && !m.audio_path && <span style={{ whiteSpace: "pre-wrap" }}>{m.body}</span>}
+                  {!m.image_path && !m.audio_path && parseInvite(m.body) && <div style={{ marginTop: 6 }}><button style={{ padding: "6px 14px" }} onClick={(e) => { e.stopPropagation(); setHang({ ...parseInvite(m.body), n: Date.now() }); }}>{mine ? "Open ▸" : "Join ▸"}</button></div>}
                   {m.edited_at && <span className="muted"> (edited)</span>}</>}
                 {Object.keys(counts).length > 0 && !dead && <div className="reacts">{Object.entries(counts).map(([e, n]) => <span key={e}>{e}{n > 1 ? n : ""}</span>)}</div>}
                 <div className="meta">{new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}{mine && m.id === lastMine?.id && !dead && (m.read_at ? " ✓✓" : " ✓")}</div>
@@ -122,6 +126,7 @@ export function Chat({ me, partner, onCall, peer, onTyping }) {
         <input placeholder={busy ? "Sending…" : "Message"} value={text} onChange={(e) => { setText(e.target.value); onTyping?.(true); clearTimeout(typingT.current); typingT.current = setTimeout(() => onTyping?.(false), 2000); }} />
         {text.trim() ? <button className="icon go">➤</button> : <button type="button" className="icon go" onClick={startRec} disabled={recording || busy}>🎤</button>}
       </form>
+      {hang && <div className="hangbg" onClick={() => setHang(null)}><div className="hang" onClick={(e) => e.stopPropagation()}><Hangout me={me} partner={partner} req={hang} onClose={() => setHang(null)} /></div></div>}
       {sm && <div className="sheetbg" onClick={() => setSheet(null)}><div className="sheet" onClick={(e) => e.stopPropagation()}>
         <div className="row" style={{ justifyContent: "space-around" }}>{EMO.map((e) => <button key={e} className="ghost" style={{ fontSize: 24, padding: "8px 10px" }} onClick={() => { supabase.rpc("react_message", { mid: sm.id, emo: e }); setSheet(null); }}>{e}</button>)}</div>
         <button className="ghost" onClick={() => { setReply(sm); setSheet(null); }}>↩ Reply</button>
@@ -134,126 +139,3 @@ export function Chat({ me, partner, onCall, peer, onTyping }) {
   );
 }
 
-/* ---------- Music ---------- */
-const ytId = (u) => (u.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([\w-]{11})/) || [])[1];
-export function Music({ me, partner }) {
-  const [list, setList] = useState([]);
-  const [f, setF] = useState({ title: "", artist: "", url: "", dedication: "" });
-  const [np, setNp] = useState(null);
-  const [together, setTogether] = useState(true);
-  const [local, setLocal] = useState(null);
-  const [err, setErr] = useState("");
-  const [onlyFav, setOnlyFav] = useState(false);
-  const load = () => supabase.from("songs").select("*").order("created_at").then(({ data }) => setList(data || []));
-  const loadNp = () => supabase.from("now_playing").select("*").maybeSingle().then(({ data }) => setNp(data));
-  useEffect(() => {
-    load(); loadNp();
-    const ch = supabase.channel("music").on("postgres_changes", { event: "*", schema: "public", table: "songs" }, load).on("postgres_changes", { event: "*", schema: "public", table: "now_playing" }, loadNp).subscribe();
-    return () => supabase.removeChannel(ch);
-  }, []);
-  async function add(e) {
-    e.preventDefault(); setErr("");
-    const id = ytId(f.url); if (!id) return setErr("Paste a valid YouTube link.");
-    const { error } = await supabase.from("songs").insert({ couple_id: me.couple_id, added_by: me.id, title: f.title, artist: f.artist || null, video_id: id, dedication: f.dedication || null });
-    if (error) setErr(error.message); else setF({ title: "", artist: "", url: "", dedication: "" });
-  }
-  const play = (s) => together
-    ? supabase.from("now_playing").upsert({ couple_id: me.couple_id, video_id: s.video_id, by_user: me.id, updated_at: new Date().toISOString() })
-    : setLocal(s.video_id);
-  const shown = list.filter((s) => !onlyFav || s.favorite);
-  const cur = together ? np?.video_id : local;
-  const idx = shown.findIndex((s) => s.video_id === cur);
-  const step = (d) => shown.length && play(shown[(idx + d + shown.length) % shown.length]);
-  const shuffle = () => shown.length && play(shown[Math.floor(Math.random() * shown.length)]);
-  const playing = list.find((s) => s.video_id === cur);
-  return (
-    <>
-      <form className="card" onSubmit={add}>
-        <h2>Our playlist</h2>
-        <input placeholder="Song title" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} required />
-        <input placeholder="Artist" value={f.artist} onChange={(e) => setF({ ...f, artist: e.target.value })} />
-        <input placeholder="YouTube link" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} required />
-        <input placeholder={`Dedication for ${partner?.name || "your partner"} (optional)`} value={f.dedication} onChange={(e) => setF({ ...f, dedication: e.target.value })} />
-        {err && <p className="err">{err}</p>}<button>Add song</button>
-      </form>
-      <div className="card">
-        <label className="row"><input type="checkbox" style={{ width: 20 }} checked={together} onChange={(e) => setTogether(e.target.checked)} /> Listen together (whatever either of you plays loads for both)</label>
-        {cur && <iframe title="player" key={cur} style={{ width: "100%", aspectRatio: "16/9", border: 0, borderRadius: 16, marginTop: 8 }} src={`https://www.youtube-nocookie.com/embed/${cur}?autoplay=1`} allow="autoplay; encrypted-media" allowFullScreen />}
-        {playing && <p className="muted">Now playing: {playing.title}{together && np?.by_user && np.by_user !== me.id ? ` · started by ${partner?.name || "partner"}` : ""}</p>}
-        <div className="row"><button className="ghost" onClick={() => step(-1)}>⏮</button><button className="ghost" onClick={shuffle}>🔀</button><button className="ghost" onClick={() => step(1)}>⏭</button>
-          <button className={onlyFav ? "" : "ghost"} onClick={() => setOnlyFav(!onlyFav)}>♥ only</button></div>
-      </div>
-      {shown.map((s) => (
-        <div className="card row" key={s.id}>
-          <button onClick={() => play(s)}>▶</button>
-          <span style={{ flex: 1 }}>{s.title}<br /><span className="muted">{s.artist}{s.dedication ? ` · 💌 ${s.dedication}` : ""}</span></span>
-          <button className="ghost" onClick={() => supabase.from("songs").update({ favorite: !s.favorite }).eq("id", s.id)}>{s.favorite ? "♥" : "♡"}</button>
-          <button className="ghost" onClick={() => supabase.from("songs").delete().eq("id", s.id)}>✕</button>
-        </div>
-      ))}
-    </>
-  );
-}
-
-/* ---------- Games ---------- */
-const BEATS = { rock: "scissors", paper: "rock", scissors: "paper" }, ICON = { rock: "✊", paper: "✋", scissors: "✌️" };
-const TOT = [["Beach", "Mountains"], ["Coffee", "Tea"], ["Movie night", "Night out"], ["Early bird", "Night owl"], ["Sweet", "Salty"], ["Summer", "Winter"], ["Text", "Call"], ["Cook at home", "Eat out"], ["Plan everything", "Go with the flow"], ["Cats", "Dogs"]];
-function RPS({ me, partner }) {
-  const [g, setG] = useState(null);
-  const load = () => supabase.from("rps").select("*").maybeSingle().then(({ data }) => setG(data));
-  useEffect(() => {
-    load();
-    const ch = supabase.channel("rps").on("postgres_changes", { event: "*", schema: "public", table: "rps" }, load).subscribe();
-    return () => supabase.removeChannel(ch);
-  }, []);
-  const picks = g?.picks || {}, mine = picks[me.id], theirs = partner && picks[partner.id], both = mine && theirs;
-  useEffect(() => { // the player with the smaller id records the result once
-    if (!g || !both || g.resolved || me.id > partner.id) return;
-    const w = mine === theirs ? null : BEATS[mine] === theirs ? me.id : partner.id;
-    const score = { ...g.score }; if (w) score[w] = (score[w] || 0) + 1;
-    supabase.from("rps").update({ score, resolved: true }).eq("couple_id", me.couple_id);
-  }, [g, both]);
-  async function choose(c) {
-    if (mine || !partner) return;
-    await supabase.from("rps").upsert({ couple_id: me.couple_id, picks: { ...picks, [me.id]: c }, score: g?.score || {}, round: g?.round || 1, resolved: false });
-  }
-  const next = () => supabase.from("rps").update({ picks: {}, resolved: false, round: (g?.round || 1) + 1 }).eq("couple_id", me.couple_id);
-  const result = both ? (mine === theirs ? "Draw!" : BEATS[mine] === theirs ? "You win this round 🎉" : `${partner.name} wins this round`) : null;
-  return (
-    <div className="card"><h2>Rock · Paper · Scissors</h2>
-      {!partner && <p className="muted">Waiting for your partner to join.</p>}
-      <p className="muted">Score — you {g?.score?.[me.id] || 0} : {g?.score?.[partner?.id] || 0} {partner?.name || "partner"}</p>
-      {both ? <><p style={{ fontSize: 32 }}>{ICON[mine]} vs {ICON[theirs]}</p><p>{result}</p><button onClick={next}>Next round</button></> :
-        <><div className="row">{Object.keys(ICON).map((c) => <button key={c} className={mine === c ? "" : "ghost"} style={{ fontSize: 28 }} disabled={!!mine || !partner} onClick={() => choose(c)}>{ICON[c]}</button>)}</div>
-          <p className="muted">{mine ? "Waiting for your partner’s pick…" : theirs ? `${partner.name} has picked — your turn!` : "Pick one."}</p></>}
-    </div>);
-}
-function ThisOrThat({ me, partner }) {
-  const [rows, setRows] = useState([]);
-  const load = () => supabase.from("this_or_that").select("*").then(({ data }) => setRows(data || []));
-  useEffect(() => { load(); }, []);
-  const mine = Object.fromEntries(rows.filter((r) => r.user_id === me.id).map((r) => [r.qidx, r.choice]));
-  const theirs = Object.fromEntries(rows.filter((r) => r.user_id !== me.id).map((r) => [r.qidx, r.choice]));
-  const q = TOT.findIndex((_, i) => mine[i] === undefined);
-  const matched = Object.keys(mine).filter((i) => theirs[i] !== undefined), same = matched.filter((i) => mine[i] === theirs[i]).length;
-  async function pick(i, c) { await supabase.from("this_or_that").insert({ user_id: me.id, couple_id: me.couple_id, qidx: i, choice: c }); load(); }
-  return (
-    <div className="card"><h2>This or that</h2>
-      {q === -1 ? <p>You’ve answered all {TOT.length}!</p> : <><p className="muted">Question {q + 1} of {TOT.length}</p>
-        <div className="row"><button onClick={() => pick(q, 0)}>{TOT[q][0]}</button><button onClick={() => pick(q, 1)}>{TOT[q][1]}</button></div></>}
-      {matched.length > 0 && <><p>♥ You match on {same} of {matched.length} answered by both ({Math.round((same / matched.length) * 100)}%)</p>
-        {matched.map((i) => <p key={i} className="muted">{TOT[i][mine[i]]} {mine[i] === theirs[i] ? "= same ✓" : `≠ ${partner?.name || "partner"} chose ${TOT[i][theirs[i]]}`}</p>)}</>}
-      {Object.keys(mine).length > 0 && <button className="ghost" style={{ marginTop: 8 }} onClick={async () => { await supabase.from("this_or_that").delete().eq("user_id", me.id); load(); }}>Restart my answers</button>}
-    </div>);
-}
-export function Games({ me, partner }) {
-  const [g, setG] = useState("ttt");
-  return (
-    <>
-      <div className="row" style={{ marginBottom: 10 }}>{[["ttt", "Tic-tac-toe"], ["rps", "RPS"], ["tot", "This or that"]].map(([k, l]) => <button key={k} className={g === k ? "" : "ghost"} onClick={() => setG(k)}>{l}</button>)}</div>
-      {g === "ttt" && <Classic me={me} partner={partner} />}
-      {g === "rps" && <RPS me={me} partner={partner} />}
-      {g === "tot" && <ThisOrThat me={me} partner={partner} />}
-    </>
-  );
-}

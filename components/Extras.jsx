@@ -1,140 +1,92 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { supabase, friendlyErr } from "../lib/supabase";
+import { LocationTagger, pinPhotoLocation } from "./Geo";
 
-/* ---------- Photos ---------- */
+/* ---------- Photos (with optional location tags) ---------- */
 export function Photos({ me }) {
-  const [list, setList] = useState([]);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const [cap, setCap] = useState("");
+  const [list, setList] = useState([]), [pins, setPins] = useState({}), [albums, setAlbums] = useState([]), [album, setAlbum] = useState("all"), [target, setTarget] = useState(""), [newName, setNewName] = useState("");
+  const [busy, setBusy] = useState(false), [err, setErr] = useState(""), [note, setNote] = useState(""), [cap, setCap] = useState("");
+  const [loc, setLoc] = useState(null), [askLoc, setAskLoc] = useState(false), [tagging, setTagging] = useState(null);
   async function load() {
-    const { data } = await supabase.from("photos").select("*").order("created_at", { ascending: false });
-    const rows = data || [];
+    const [{ data }, pl, al] = await Promise.all([supabase.from("photos").select("*").order("created_at", { ascending: false }), supabase.from("places").select("id,name,photo_path,created_by").not("photo_path", "is", null), supabase.from("albums").select("*").order("created_at")]);
+    const rows = data || []; setAlbums(al.data || []);
     const { data: urls } = rows.length ? await supabase.storage.from("photos").createSignedUrls(rows.map((r) => r.path), 3600) : { data: [] };
     setList(rows.map((r, i) => ({ ...r, url: urls?.[i]?.signedUrl })));
+    setPins(Object.fromEntries((pl.data || []).map((p) => [p.photo_path, p])));
   }
   useEffect(() => { load(); }, []);
   async function upload(e) {
     const f = e.target.files?.[0]; e.target.value = "";
     if (!f) return;
     if (f.size > 5 * 1024 * 1024) return setErr("Max 5 MB per photo.");
-    setBusy(true); setErr("");
+    setBusy(true); setErr(""); setNote("");
     const path = `${me.couple_id}/${Date.now()}-${f.name.replace(/[^\w.-]/g, "_")}`;
     const up = await supabase.storage.from("photos").upload(path, f, { contentType: f.type });
     if (up.error) setErr(friendlyErr(up.error.message));
     else {
-      const ins = await supabase.from("photos").insert({ couple_id: me.couple_id, uploader_id: me.id, path, caption: cap || null });
-      if (ins.error) setErr(ins.error.message); else setCap("");
+      const ins = await supabase.from("photos").insert({ couple_id: me.couple_id, uploader_id: me.id, path, caption: cap || null, album_id: target ? Number(target) : (typeof album === "number" ? album : null) });
+      if (ins.error) setErr(ins.error.message);
+      else {
+        setCap("");
+        if (loc) { const m = await pinPhotoLocation(me, loc, path); if (m) setErr("Photo saved, but the location pin failed: " + m); else setNote(`📍 Pinned “${loc.name}” on the Globe and added it to Places.`); setLoc(null); setAskLoc(false); }
+      }
     }
     setBusy(false); load();
   }
+  async function tag(p, l) {
+    setErr(""); setNote("");
+    const m = await pinPhotoLocation(me, l, p.path);
+    if (m) setErr(m); else setNote(`📍 Pinned “${l.name}” on the Globe and added it to Places.`);
+    setTagging(null); load();
+  }
+  async function unpin(p) { await supabase.from("places").delete().eq("id", pins[p.path].id); load(); }
   async function del(p) {
     await supabase.storage.from("photos").remove([p.path]);
+    await supabase.from("places").update({ photo_path: null }).eq("photo_path", p.path);
     await supabase.from("photos").delete().eq("id", p.id); load();
   }
+  async function addAlbum(e) { e.preventDefault(); if (!newName.trim()) return; await supabase.from("albums").insert({ couple_id: me.couple_id, name: newName.trim() }); setNewName(""); load(); }
+  async function delAlbum(a) { if (window.confirm(`Delete the album “${a.name}”? Its photos are kept (moved to “No album”).`)) { await supabase.from("albums").delete().eq("id", a.id); setAlbum("all"); load(); } }
+  const shown = album === "all" ? list : album === "none" ? list.filter((p) => !p.album_id) : list.filter((p) => p.album_id === album);
+  const curAlbum = typeof album === "number" ? albums.find((a) => a.id === album) : null;
   return (
     <>
       <div className="card">
         <h2>Our photos</h2>
         <input placeholder="Caption (optional)" value={cap} onChange={(e) => setCap(e.target.value)} />
+        {loc ? <p className="row"><span style={{ flex: 1 }}>📍 {loc.name}</span><button type="button" className="ghost" onClick={() => setLoc(null)}>✕</button></p>
+          : askLoc ? <LocationTagger label="Use for next photo" onPick={(l) => { setLoc(l); setAskLoc(false); }} onCancel={() => setAskLoc(false)} />
+          : <button type="button" className="ghost" style={{ margin: "6px 0" }} onClick={() => setAskLoc(true)}>📍 Add a location (optional)</button>}
+        <select value={target} onChange={(e) => setTarget(e.target.value)}><option value="">Add to: current view</option>{albums.map((a) => <option key={a.id} value={a.id}>Add to: {a.name}</option>)}</select>
         <input type="file" accept="image/*" onChange={upload} disabled={busy} />
-        {busy && <p className="muted">Uploading…</p>}{err && <p className="err">{err}</p>}
+        {busy && <p className="muted">Uploading…</p>}{err && <p className="err">{err}</p>}{note && <p className="muted">{note}</p>}
       </div>
+      <div className="row" style={{ flexWrap: "wrap", marginBottom: 10 }}>
+        {[["all", `All (${list.length})`], ["none", "No album"], ...albums.map((a) => [a.id, `📁 ${a.name} (${list.filter((p) => p.album_id === a.id).length})`])].map(([k, l]) => <button key={k} className={album === k ? "" : "ghost"} style={{ padding: "7px 14px" }} onClick={() => setAlbum(k)}>{l}</button>)}
+      </div>
+      <form className="row" onSubmit={addAlbum} style={{ marginBottom: 12 }}><input placeholder="New album name (e.g. Goa trip)" value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={60} /><button className="ghost">＋ Album</button></form>
+      {curAlbum && <p className="muted">{curAlbum.name} <a style={{ cursor: "pointer", color: "var(--accent)" }} onClick={() => delAlbum(curAlbum)}>· delete album</a></p>}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-        {list.map((p) => (
-          <div className="card" key={p.id} style={{ padding: 8 }}>
-            {p.url && <img src={p.url} alt={p.caption || ""} style={{ width: "100%", borderRadius: 12 }} />}
-            {p.caption && <p className="muted">{p.caption}</p>}
-            {p.uploader_id === me.id && <button className="ghost" onClick={() => del(p)}>Delete</button>}
-          </div>
-        ))}
+        {shown.map((p) => {
+          const pin = pins[p.path];
+          return (
+            <div className="card" key={p.id} style={{ padding: 8, gridColumn: tagging === p.id ? "1 / -1" : undefined }}>
+              {p.url && <img src={p.url} alt={p.caption || ""} style={{ width: "100%", borderRadius: 12 }} />}
+              {p.caption && <p className="muted">{p.caption}</p>}
+              {pin && <p className="pill" style={{ margin: "4px 0" }}>📍 {pin.name}</p>}
+              {tagging === p.id
+                ? <LocationTagger onPick={(l) => tag(p, l)} onCancel={() => setTagging(null)} />
+                : <div className="row" style={{ flexWrap: "wrap" }}>
+                    <button className="ghost" style={{ padding: "6px 10px" }} onClick={() => setTagging(p.id)}>{pin ? "Move pin" : "📍 Tag location"}</button>
+                    {pin && <button className="ghost" style={{ padding: "6px 10px" }} onClick={() => unpin(p)}>Remove pin</button>}
+                    {p.uploader_id === me.id && <select value={p.album_id || ""} style={{ width: "auto", padding: "6px 8px", margin: 0 }} onChange={async (e) => { await supabase.from("photos").update({ album_id: e.target.value ? Number(e.target.value) : null }).eq("id", p.id); load(); }}><option value="">No album</option>{albums.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
+                    {p.uploader_id === me.id && <button className="ghost" style={{ padding: "6px 10px" }} onClick={() => del(p)}>Delete</button>}
+                  </div>}
+            </div>);
+        })}
       </div>
-    </>
-  );
-}
-
-/* ---------- Music ---------- */
-const ytId = (u) => (u.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([\w-]{11})/) || [])[1];
-export function Music({ me }) {
-  const [list, setList] = useState([]);
-  const [f, setF] = useState({ title: "", artist: "", url: "" });
-  const [now, setNow] = useState(null);
-  const [err, setErr] = useState("");
-  const load = () => supabase.from("songs").select("*").order("created_at").then(({ data }) => setList(data || []));
-  useEffect(() => {
-    load();
-    const ch = supabase.channel("songs").on("postgres_changes", { event: "*", schema: "public", table: "songs" }, load).subscribe();
-    return () => supabase.removeChannel(ch);
-  }, []);
-  async function add(e) {
-    e.preventDefault(); setErr("");
-    const id = ytId(f.url);
-    if (!id) return setErr("Paste a valid YouTube link.");
-    const { error } = await supabase.from("songs").insert({ couple_id: me.couple_id, added_by: me.id, title: f.title, artist: f.artist || null, video_id: id });
-    if (error) setErr(error.message); else setF({ title: "", artist: "", url: "" });
-  }
-  return (
-    <>
-      <form className="card" onSubmit={add}>
-        <h2>Our playlist</h2>
-        <input placeholder="Song title" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} required />
-        <input placeholder="Artist" value={f.artist} onChange={(e) => setF({ ...f, artist: e.target.value })} />
-        <input placeholder="YouTube link" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} required />
-        {err && <p className="err">{err}</p>}<button>Add song</button>
-      </form>
-      {now && <iframe title="player" style={{ width: "100%", aspectRatio: "16/9", border: 0, borderRadius: 16, marginBottom: 12 }}
-        src={`https://www.youtube-nocookie.com/embed/${now}?autoplay=1`} allow="autoplay; encrypted-media" allowFullScreen />}
-      {list.map((s) => (
-        <div className="card row" key={s.id}>
-          <button onClick={() => setNow(s.video_id)}>▶</button>
-          <span style={{ flex: 1 }}>{s.title}<br /><span className="muted">{s.artist}</span></span>
-          <button className="ghost" onClick={() => supabase.from("songs").delete().eq("id", s.id)}>✕</button>
-        </div>
-      ))}
-    </>
-  );
-}
-
-/* ---------- Games ---------- */
-const LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
-const calc = (b) => { for (const [a, c, d] of LINES) if (b[a] !== "-" && b[a] === b[c] && b[a] === b[d]) return b[a]; return b.includes("-") ? null : "draw"; };
-const DARES = ["Send your partner a voice note singing your favourite song.", "Share your most embarrassing moment.", "Give a 60-second shoulder rub.", "Plan our next date in 30 seconds.", "Tell me 3 things you love about me.", "Do your best dance for 20 seconds.", "Truth: what was your first impression of me?", "Truth: what's a secret wish for us?"];
-export function Games({ me, partner }) {
-  const [g, setG] = useState(null);
-  const [dare, setDare] = useState("");
-  const load = () => supabase.from("ttt").select("*").maybeSingle().then(({ data }) => setG(data));
-  useEffect(() => {
-    load();
-    const ch = supabase.channel("ttt").on("postgres_changes", { event: "*", schema: "public", table: "ttt" }, load).subscribe();
-    return () => supabase.removeChannel(ch);
-  }, []);
-  const start = () => supabase.from("ttt").upsert({ couple_id: me.couple_id, board: "---------", next_mark: "X", x_player: me.id, o_player: partner?.id || null, winner: null, updated_at: new Date().toISOString() });
-  async function move(i) {
-    if (!g || g.winner || g.board[i] !== "-") return;
-    const mine = g.next_mark === "X" ? g.x_player === me.id : g.o_player === me.id;
-    if (!mine) return;
-    const b = g.board.slice(0, i) + g.next_mark + g.board.slice(i + 1);
-    await supabase.from("ttt").update({ board: b, next_mark: g.next_mark === "X" ? "O" : "X", winner: calc(b), updated_at: new Date().toISOString() }).eq("couple_id", me.couple_id);
-  }
-  const myMark = g ? (g.x_player === me.id ? "X" : g.o_player === me.id ? "O" : "?") : "";
-  return (
-    <>
-      <div className="card">
-        <h2>Tic-tac-toe</h2>
-        {!partner && <p className="muted">Waiting for your partner to join.</p>}
-        {!g ? <button onClick={start} disabled={!partner}>Start game</button> : (
-          <>
-            <p className="muted">You are {myMark} · {g.winner ? (g.winner === "draw" ? "It’s a draw!" : g.winner === myMark ? "You won! 🎉" : "Your partner won!") : g.next_mark === myMark ? "Your turn" : "Partner’s turn"}</p>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3,80px)", gap: 6, justifyContent: "center" }}>
-              {g.board.split("").map((c, i) => <button key={i} className="ghost" style={{ height: 80, fontSize: 32, borderRadius: 16 }} onClick={() => move(i)}>{c === "-" ? "" : c}</button>)}
-            </div>
-            <button style={{ marginTop: 10 }} onClick={start}>New game</button>
-          </>
-        )}
-      </div>
-      <div className="card"><h2>Truth or dare</h2>{dare && <p>{dare}</p>}
-        <button onClick={() => setDare(DARES[Math.floor(Math.random() * DARES.length)])}>Give me one</button></div>
+      {!shown.length && <p className="muted">{list.length ? "No photos in this album yet." : "No photos yet — add the first one."}</p>}
     </>
   );
 }
@@ -176,7 +128,7 @@ export function Period({ me, partner }) {
 }
 
 /* ---------- Vault (end-to-end encrypted in the browser) ---------- */
-const b64 = (u) => btoa(String.fromCharCode(...new Uint8Array(u)));
+const b64 = (u) => { const a = new Uint8Array(u); let o = ""; for (let i = 0; i < a.length; i += 0x8000) o += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(o); };
 const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 async function deriveKey(pin, salt) {
   const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin), "PBKDF2", false, ["deriveKey"]);
@@ -191,6 +143,20 @@ async function dec(key, s) {
   const [iv, ct] = s.split(":");
   return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(iv) }, key, unb64(ct)));
 }
+/* Photos are shrunk in the browser first so the encrypted blob stays small. */
+async function shrink(file) {
+  const bmp = await createImageBitmap(file);
+  let scale = Math.min(1, 1400 / Math.max(bmp.width, bmp.height)), q = 0.8, out = "";
+  for (let i = 0; i < 4; i++) {
+    const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(bmp.width * scale)); c.height = Math.max(1, Math.round(bmp.height * scale));
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    out = c.toDataURL("image/jpeg", q); if (out.length < 900000) break;
+    scale *= 0.75; q = Math.max(0.5, q - 0.1);
+  }
+  return out;
+}
+const asItem = (id, plain, at) => { if (plain.startsWith('{"t":"img"')) { try { const o = JSON.parse(plain); return { id, at, img: o.d, name: o.n }; } catch {} } return { id, at, text: plain }; };
+const LOCK_AFTER = 3 * 60 * 1000;
 export function Vault({ me }) {
   const [meta, setMeta] = useState(undefined);
   const [key, setKey] = useState(null);
@@ -198,11 +164,23 @@ export function Vault({ me }) {
   const [items, setItems] = useState([]);
   const [text, setText] = useState("");
   const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const touched = useRef(Date.now());
   useEffect(() => { supabase.from("vault_keys").select("*").maybeSingle().then(({ data }) => setMeta(data)); }, []);
+  // Auto-lock: after 3 minutes without touching anything, or 1 minute after the app goes to the background.
+  useEffect(() => {
+    if (!key) return;
+    const poke = () => { touched.current = Date.now(); };
+    let hideT; const vis = () => { clearTimeout(hideT); if (document.hidden) hideT = setTimeout(lock, 60000); };
+    window.addEventListener("pointerdown", poke); window.addEventListener("keydown", poke); document.addEventListener("visibilitychange", vis);
+    const iv = setInterval(() => { if (Date.now() - touched.current > LOCK_AFTER) lock(); }, 15000);
+    return () => { clearInterval(iv); clearTimeout(hideT); window.removeEventListener("pointerdown", poke); window.removeEventListener("keydown", poke); document.removeEventListener("visibilitychange", vis); };
+  }, [!!key]);
+  const lock = () => { setKey(null); setItems([]); setText(""); };
   async function loadItems(k) {
-    const { data } = await supabase.from("vault_items").select("*").order("created_at", { ascending: false });
+    const { data } = await supabase.from("vault_items").select("*").order("created_at", { ascending: false }).limit(60);
     const out = [];
-    for (const r of data || []) { try { out.push({ id: r.id, text: await dec(k, r.ciphertext) }); } catch {} }
+    for (const r of data || []) { try { out.push(asItem(r.id, await dec(k, r.ciphertext), r.created_at)); } catch {} }
     setItems(out);
   }
   async function unlock(e) {
@@ -221,7 +199,7 @@ export function Vault({ me }) {
         if ((await dec(k, meta.verifier)) !== "evertwo-ok") throw new Error();
         setKey(k); await loadItems(k);
       }
-      setPin("");
+      touched.current = Date.now(); setPin("");
     } catch { setErr("Wrong PIN or setup failed."); }
   }
   async function add(e) {
@@ -229,11 +207,22 @@ export function Vault({ me }) {
     await supabase.from("vault_items").insert({ user_id: me.id, ciphertext: await enc(key, text.trim()) });
     setText(""); loadItems(key);
   }
+  async function addPhoto(e) {
+    const f = e.target.files?.[0]; e.target.value = ""; if (!f) return;
+    setBusy(true); setErr("");
+    try {
+      const d = await shrink(f);
+      const { error } = await supabase.from("vault_items").insert({ user_id: me.id, ciphertext: await enc(key, JSON.stringify({ t: "img", n: f.name, d })) });
+      if (error) throw error;
+      await loadItems(key);
+    } catch { setErr("Couldn’t add that photo. Try a JPG or PNG."); }
+    setBusy(false);
+  }
   if (meta === undefined) return <p className="muted">Loading…</p>;
   if (!key) return (
     <form className="card" onSubmit={unlock}>
-      <h2>Vault</h2>
-      <p className="muted">{meta ? "Enter your vault PIN." : "Create a vault PIN. Everything is encrypted on your device; if you forget the PIN, it can’t be recovered — not even by us or your partner."}</p>
+      <h2>🔒 Vault</h2>
+      <p className="muted">{meta ? "Enter your vault PIN." : "Create a vault PIN. Photos and notes are encrypted on your device; if you forget the PIN, they can’t be recovered — not even by us or your partner."}</p>
       <input type="password" placeholder="PIN / passphrase" value={pin} onChange={(e) => setPin(e.target.value)} required />
       {err && <p className="err">{err}</p>}<button>{meta ? "Unlock" : "Create vault"}</button>
     </form>
@@ -241,11 +230,18 @@ export function Vault({ me }) {
   return (
     <>
       <form className="card" onSubmit={add}>
-        <h2>Vault</h2><textarea placeholder="A private note only you can read…" value={text} onChange={(e) => setText(e.target.value)} />
-        <div className="row"><button>Save</button><button type="button" className="ghost" onClick={() => { setKey(null); setItems([]); }}>Lock</button></div>
+        <h2>🔒 Vault <span className="pill">unlocked</span></h2><textarea placeholder="A private note only you can read…" value={text} onChange={(e) => setText(e.target.value)} />
+        <div className="row" style={{ flexWrap: "wrap" }}><button>Save note</button>
+          <label className="ghost" style={{ padding: "10px 16px", borderRadius: 14, cursor: "pointer", border: "1px solid var(--line)" }}>{busy ? "Encrypting…" : "📷 Add photo"}<input type="file" accept="image/*" hidden onChange={addPhoto} disabled={busy} /></label>
+          <button type="button" className="ghost" onClick={lock}>Lock now</button></div>
+        <p className="muted" style={{ fontSize: 12 }}>Locks itself after 3 minutes of inactivity.</p>
+        {err && <p className="err">{err}</p>}
       </form>
-      {items.map((i) => <div className="card" key={i.id}><p style={{ whiteSpace: "pre-wrap" }}>{i.text}</p>
+      {items.map((i) => <div className="card" key={i.id}>
+        {i.img ? <img src={i.img} alt={i.name || "Private photo"} style={{ width: "100%", borderRadius: 14 }} /> : <p style={{ whiteSpace: "pre-wrap" }}>{i.text}</p>}
+        <p className="muted" style={{ fontSize: 12 }}>{new Date(i.at).toLocaleString()}</p>
         <button className="ghost" onClick={async () => { await supabase.from("vault_items").delete().eq("id", i.id); loadItems(key); }}>Delete</button></div>)}
+      {!items.length && <p className="muted">Nothing here yet — add a note or a photo.</p>}
     </>
   );
 }

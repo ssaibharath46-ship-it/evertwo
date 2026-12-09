@@ -9,6 +9,8 @@ export function applyPrefs() {
   const r = document.documentElement, a = getPref("accent", ["#D81B8F", "#8A0E5F"]);
   r.style.setProperty("--accent", a[0]); r.style.setProperty("--accent2", a[1]);
   r.style.fontSize = getPref("fs", 16) + "px";
+  const th = getPref("theme", "dark");
+  r.dataset.theme = th === "auto" ? (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : th;
   r.classList.toggle("nomotion", !!getPref("nomotion", false));
   const wall = { glow: "", plain: "rgba(0,0,0,.2)", hearts: "radial-gradient(circle at 20% 20%,rgba(216,27,143,.2) 0 2px,transparent 3px) 0 0/34px 34px, rgba(0,0,0,.22)" }[getPref("wall", "glow")];
   wall ? r.style.setProperty("--wall", wall) : r.style.removeProperty("--wall");
@@ -51,7 +53,7 @@ export function Settings({ me, partner, onChange }) {
   const groups = [
     ["Account", [["profile", "👤", "Profile", "Names, photo and important dates"], ["partner", "💞", "Partner Connection", "Link, requests and removal", partner ? "Connected" : "Not connected"]]],
     ["Data", [["storage", "🗄", "Storage & Data", "Your data, backup and export"], ["logout", "↪", "Log Out", "Your cloud data stays safe"]]],
-    ["Preferences", [["notif", "🔔", "Notifications", "Alerts and quiet hours", getPref("notif", false) ? "On" : "Off"], ["look", "🎨", "Appearance", "Theme, colour and text size", "Dark"], ["chat", "💬", "Chat & Media", "Wallpaper, photos and voice"], ["ai", "✨", "Twin AI", "Couple assistant preferences"]]],
+    ["Preferences", [["notif", "🔔", "Notifications", "Alerts and quiet hours", getPref("notif", false) ? "On" : "Off"], ["look", "🎨", "Appearance", "Theme, colour and text size", getPref("theme", "dark")[0].toUpperCase() + getPref("theme", "dark").slice(1)], ["chat", "💬", "Chat & Media", "Wallpaper, photos and voice"], ["ai", "✨", "Twin AI", "Couple assistant preferences"]]],
     ["Security", [["privacy", "🛡", "Privacy & Security", "App lock, password and sessions"]]],
     ["Support", [["help", "🛟", "Customer Care & Help", "FAQs and contact"]]],
     ["About", [["info", "ℹ️", "App Info", "Version and privacy"]]],
@@ -161,7 +163,7 @@ function Sub({ k, back, me, partner, onChange, email, couple, re }) {
         <Toggle label="Alerts for hugs, messages and snaps" hint="Shown while Evertwo is open in a browser tab" on={getPref("notif", false)} onChange={async (v) => { if (v && "Notification" in window && Notification.permission !== "granted") await Notification.requestPermission(); setPref("notif", v); re(); setMsg("Notification permission: " + (typeof Notification !== "undefined" ? Notification.permission : "unsupported")); }} />
         <p className="muted">Quiet hours (no alerts)</p><div className="row"><input type="time" value={getPref("qs", "22:00")} onChange={(e) => { setPref("qs", e.target.value); re(); }} /><input type="time" value={getPref("qe", "07:00")} onChange={(e) => { setPref("qe", e.target.value); re(); }} /></div>
         <p className="muted">Background push (when the app is closed) is not set up yet.</p></div>}
-      {k === "look" && <div className="card"><p className="muted">Accent colour</p>
+      {k === "look" && <div className="card"><p className="muted">Theme</p><div className="row" style={{ marginBottom: 12 }}>{[["dark", "🌙 Dark"], ["light", "☀️ Light"], ["auto", "🌓 Auto"]].map(([v, l]) => <button key={v} className={getPref("theme", "dark") === v ? "" : "ghost"} onClick={() => { setPref("theme", v); re(); }}>{l}</button>)}</div><p className="muted">Accent colour</p>
         <div className="row" style={{ flexWrap: "wrap" }}>{ACCENTS.map(([a, b, n]) => <button key={n} className="ghost" style={{ borderColor: getPref("accent", ["#D81B8F"])[0] === a ? "#fff" : undefined }} onClick={() => { setPref("accent", [a, b]); re(); }}><span style={{ display: "inline-block", width: 14, height: 14, borderRadius: 7, background: a, marginRight: 6, verticalAlign: "middle" }} />{n}</button>)}</div>
         <p className="muted" style={{ marginTop: 14 }}>Text size ({getPref("fs", 16)}px)</p><input type="range" min="14" max="20" value={getPref("fs", 16)} onChange={(e) => { setPref("fs", +e.target.value); re(); }} />
         <Toggle label="Reduce motion" hint="Turns off heartbeat and button animations" on={getPref("nomotion", false)} onChange={(v) => { setPref("nomotion", v); re(); }} /></div>}

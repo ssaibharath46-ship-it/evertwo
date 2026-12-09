@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "../lib/supabase";
+import { Vault } from "./Extras";
 
 const today = () => new Date().toLocaleDateString("en-CA");
 const sel = { width: "100%", padding: 12, margin: "6px 0", borderRadius: 12, background: "rgba(0,0,0,.25)", color: "inherit", border: "1px solid var(--line)" };
@@ -67,40 +68,29 @@ export function Search() {
   );
 }
 
-/* ---------- Level ---------- */
-const XP = [["messages", 1, "messages sent"], ["memories", 10, "memories"], ["love_notes", 5, "love notes"], ["photos", 5, "photos"], ["answers", 8, "daily answers"], ["events", 4, "plans"], ["study_sessions", 4, "study sessions"], ["routine_checks", 2, "habit check-ins"], ["songs", 2, "songs"]];
-export function Level() {
-  const [c, setC] = useState(null);
-  useEffect(() => {
-    Promise.all(XP.map(([t]) => supabase.from(t).select("id", { count: "exact", head: true }).then((r) => r.count || 0)))
-      .then(setC);
-  }, []);
-  if (!c) return <p className="muted">Loading…</p>;
-  const xp = XP.reduce((s, [, w], i) => s + w * (c[i] || 0), 0);
-  const lvl = Math.floor(Math.sqrt(xp / 20)) + 1, cur = 20 * (lvl - 1) ** 2, nxt = 20 * lvl ** 2;
-  const titles = ["Newly in love", "Sweethearts", "Soulmates", "Power couple", "Forever duo", "Legends"];
-  return (
-    <>
-      <div className="card"><p className="muted">Your couple level</p><h2>Level {lvl} · {titles[Math.min(titles.length - 1, Math.floor((lvl - 1) / 2))]}</h2>
-        <div style={{ height: 10, borderRadius: 9, background: "rgba(255,255,255,.12)" }}><div style={{ height: 10, borderRadius: 9, background: "var(--accent)", width: `${Math.min(100, ((xp - cur) / (nxt - cur)) * 100)}%` }} /></div>
-        <p className="muted">{xp} XP · {nxt - xp} to level {lvl + 1}</p></div>
-      <div className="card">{XP.map(([, w, l], i) => <p key={l}>{c[i]} {l} <span className="muted">(+{w} XP each)</span></p>)}</div>
-    </>
-  );
-}
-
 /* ---------- My Space (private journal) ---------- */
-export function MySpace({ me }) {
+function Journal({ me }) {
   const [rows, load] = useRows("journal");
   const [f, setF] = useState({ mood: "😊", body: "" });
   async function add(e) { e.preventDefault(); await supabase.from("journal").insert({ user_id: me.id, ...f }); setF({ ...f, body: "" }); load(); }
   return (
     <>
-      <form className="card" onSubmit={add}><h2>My space</h2><p className="muted">Your private journal. Only you can read this.</p>
+      <form className="card" onSubmit={add}><h2>📔 Daily journal</h2><p className="muted">Your everyday private journal. Only you can read this.</p>
         <select style={sel} value={f.mood} onChange={(e) => setF({ ...f, mood: e.target.value })}>{["😍", "😊", "😌", "😴", "😢", "😡"].map((m) => <option key={m}>{m}</option>)}</select>
         <textarea placeholder="How was your day?" value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} required /><button>Save entry</button></form>
       {rows.map((r) => <div className="card" key={r.id}><p className="muted">{r.mood} {new Date(r.created_at).toLocaleString()}</p><p style={{ whiteSpace: "pre-wrap" }}>{r.body}</p>
         <button className="ghost" onClick={async () => { await supabase.from("journal").delete().eq("id", r.id); load(); }}>Delete</button></div>)}
+    </>
+  );
+}
+
+/* My space = your private corner: the daily journal, plus a PIN-locked Vault folder for photos and secrets. */
+export function MySpace({ me, start }) {
+  const [t, setT] = useState(start === "vault" ? "vault" : "journal");
+  return (
+    <>
+      <div className="seg">{[["journal", "📔 Journal"], ["vault", "🔒 Vault"]].map(([k, l]) => <button key={k} className={t === k ? "on" : ""} onClick={() => setT(k)}>{l}</button>)}</div>
+      {t === "journal" ? <Journal me={me} /> : <Vault me={me} />}
     </>
   );
 }

@@ -80,7 +80,7 @@ function MapView({ height = 400, markers = [], route = null, playPos = null, fit
     mk.current.forEach((x) => x.remove()); mk.current = [];
     markers.forEach((p) => {
       const el = document.createElement("div");
-      if (p.emoji) { el.textContent = p.emoji; el.style.cssText = "font-size:26px;line-height:1;cursor:pointer"; }
+      if (p.emoji) { el.textContent = p.emoji; el.style.cssText = "font-size:26px;line-height:1;cursor:pointer"; if (p.pulse) el.classList.add("pulsemk"); }
       else el.style.cssText = `width:18px;height:18px;border-radius:50%;border:3px solid #fff;background:${p.color};box-shadow:0 0 0 5px ${p.color}55`;
       mk.current.push(new ml.Marker({ element: el }).setLngLat([p.lng, p.lat]).setPopup(new ml.Popup({ offset: 14 }).setText(p.label || "")).addTo(m));
     });
@@ -120,6 +120,14 @@ export function LiveMap({ me, partner, share, go, onCall }) {
     const ch = supabase.channel("livemap").on("postgres_changes", { event: "*", schema: "public", table: "locations" }, loadLocs).on("postgres_changes", { event: "*", schema: "public", table: "places" }, loadPlaces).subscribe();
     return () => supabase.removeChannel(ch);
   }, []);
+  const [pingMode, setPingMode] = useState(false), [pings, setPings] = useState([]), pingCh = useRef(null);
+  const addPing = (p) => { const id = Date.now() + Math.random(); setPings((x) => [...x, { ...p, id }]); setTimeout(() => setPings((x) => x.filter((y) => y.id !== id)), 15000); };
+  useEffect(() => {
+    const ch = supabase.channel("ping-" + me.couple_id, { config: { broadcast: { self: false } } });
+    ch.on("broadcast", { event: "ping" }, ({ payload }) => { addPing(payload); setFly({ lat: payload.lat, lng: payload.lng, zoom: 6, n: Date.now() }); }).subscribe();
+    pingCh.current = ch; return () => supabase.removeChannel(ch);
+  }, []);
+  const sendPing = (ll) => { const p = { lat: ll.lat, lng: ll.lng, name: me.name }; addPing(p); pingCh.current?.send({ type: "broadcast", event: "ping", payload: p }); };
   const mine = locs[me.id], theirs = partner && locs[partner.id];
   const fitted = useRef(false);
   useEffect(() => { if ((mine || theirs) && !fitted.current) { fitted.current = true; setFit((f) => f + 1); } }, [!!mine, !!theirs]);
@@ -132,6 +140,7 @@ export function LiveMap({ me, partner, share, go, onCall }) {
     ...(theirs ? [{ lat: theirs.lat, lng: theirs.lng, color: "#2b7fff", label: name }] : []),
     ...(meet ? [{ lat: meet.lat, lng: meet.lng, emoji: "🤝", label: "Meeting point" }] : []),
     ...places.map((p) => ({ lat: p.lat, lng: p.lng, emoji: catIcon(p.category), label: p.name })),
+    ...pings.map((p) => ({ lat: p.lat, lng: p.lng, emoji: "📍", pulse: true, label: p.name + " pinged here" })),
   ];
   const locateMe = () => { if (mine) return flyTo(mine, 15); navigator.geolocation?.getCurrentPosition((p) => flyTo({ lat: p.coords.latitude, lng: p.coords.longitude }, 15), () => setMsg("Allow location access to find yourself.")); };
   const locatePartner = () => (theirs ? flyTo(theirs, 15) : setMsg(`${name} hasn’t shared their location yet.`));
@@ -153,7 +162,7 @@ export function LiveMap({ me, partner, share, go, onCall }) {
       {tab === "map" && <>
         {header}
         <div className="mapgrid">
-          <MapView height={420} markers={mkr} fly={fly} fit={fit} />
+          <MapView height={420} markers={mkr} fly={fly} fit={fit} onClick={pingMode ? sendPing : undefined} />
           <div>
             {!theirs && <div className="card muted">💡 {partner ? `${name} hasn’t shared their location yet.` : "Connect with your partner to see them here."}</div>}
             <div className="card row" style={{ justifyContent: "space-between" }}>
@@ -163,6 +172,7 @@ export function LiveMap({ me, partner, share, go, onCall }) {
               <button className="ghost" onClick={locateMe}>🧍<br />Locate Me</button><button className="ghost" onClick={locatePartner}>💞<br />Locate Partner</button><button className="ghost" onClick={meeting}>🤝<br />Meeting Point</button>
               <button className="ghost" onClick={() => onCall("video")} disabled={!partner}>🎥<br />Video Call</button><button className="ghost" onClick={() => onCall("voice")} disabled={!partner}>📞<br />Voice Call</button><button className="ghost" onClick={() => go("notes")}>💌<br />Love Note</button>
             </div>
+            <button className={pingMode ? "" : "ghost"} style={{ width: "100%", marginBottom: 12 }} onClick={() => setPingMode(!pingMode)}>📡 {pingMode ? "Ping mode ON — tap the map to show " + name + " a spot" : "Ping a spot on the globe for " + name}</button>
             {meet && <div className="card"><p>{msg}</p><button className="ghost" onClick={() => window.open(gmaps(meet), "_blank")}>Open meeting point in Google Maps</button> <button className="ghost" onClick={() => setMeet(null)}>Clear</button></div>}
             {msg && !meet && <p className="muted">{msg}</p>}
           </div>
