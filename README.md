@@ -1,26 +1,35 @@
 # Evertwo
-A private web space for two: shared mood, live chat, memories and a bucket list.
-Next.js 14 + Supabase (Auth, Postgres with RLS, Realtime). Deploys on Vercel.
 
-## Setup
-1. Backend is already created in Supabase (schema in `supabase/schema.sql`). For a fresh project, run `supabase/schema.sql` in the SQL editor.
-2. `cp .env.example .env.local` and fill your Supabase URL + publishable key.
-3. `npm install && npm run dev`
+A private web space for two: chat, voice & video calls, live map and route tracking, moments (reels / stories / snaps),
+memories & photo albums, games, shared music, vault, journal, calendar, money, level & rewards, and more.
 
-## Deploy
-Push to GitHub, import the repo in Vercel, add the two `NEXT_PUBLIC_SUPABASE_*` env vars, deploy.
-Then in Supabase > Authentication > URL Configuration set Site URL to your Vercel URL.
-(For quick testing turn off "Confirm email" under Authentication > Providers > Email.)
+**Stack:** Next.js 14 (App Router) · Supabase (Auth, Postgres + RLS, Realtime, Storage, Edge Functions, pg_cron) · LiveKit (calls) · OpenAI (Twin AI) · MapTiler / MapLibre (maps) · Vercel.
 
-## App structure (consolidated sections)
-The sidebar went from 31 sections to 21. Nothing needed a database change: every merged page reads and writes the existing tables.
+## 1. Supabase (new project)
+1. Create a project. In **SQL Editor** run `supabase/schema.sql` once. Before running the last block (section 20), replace
+   `<PROJECT_REF>` with your project ref and `<ANON_KEY>` with the anon public key (Settings → API).
+   If `create extension pg_cron / pg_net` fails, enable them under Database → Extensions first.
+2. Deploy the cleanup function: `supabase functions deploy cleanup-expired` (source in `supabase/functions/cleanup-expired`).
+   It permanently deletes expired stories and snaps; the 15-minute cron job calls it.
+3. Authentication → Providers → Email: turn **off** "Confirm email" while testing.
+   Optional: enable **Google** (add your Google OAuth client ID and secret).
+4. Authentication → URL Configuration: set **Site URL** to your Vercel address and add `https://YOUR-APP.vercel.app/**` as a Redirect URL.
 
-| Page | What it merges | Notes |
-|---|---|---|
-| **Moments** | Reels + Stories + Snaps | One composer and one feed. Filters: All / Photos / Videos / Snaps. *How long it lasts* picks the storage: ♾ Keep (video → `reels`, photo → Memories › Photos), ⏳ 24 hours (`stories`), 👻 View once (`snaps`, photo only). |
-| **Memories** | Memories + Photos + Places + Globe | Tabs inside one page. Tagging a location on a photo creates a Globe/Live-map pin (`places.photo_path`) and a "visited" entry in Places (`wish_places`). The Globe tab was previously not mounted at all. |
-| **Level** | XP rules | XP comes from Daily Q (answers, days you both answer, best streak), Study minutes, Routine check-ins and Love notes. Rewards: couple titles, avatar rings, theme accents (saved per device). Rules live in `components/rewards.js`. |
-| **Date / Hangout** | Games + Music + Call | Tic-tac-toe, RPS, This-or-that, Truth-or-dare and Listen-together, available as a page, as a 🎮 sheet in Chat, and as a dock during a call. "Invite" sends a chat message with a Join button, and a banner appears for your partner. Truth-or-dare cards are shared through chat. |
-| **My space** | My space + Vault | Journal tab plus a PIN-locked Vault tab (encrypted notes **and photos**, auto-locks after 3 minutes idle). |
+## 2. Environment variables (Vercel → Settings → Environment Variables, all environments)
+| Name | Where it comes from |
+|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase → Settings → API |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase → Settings → API (anon / publishable key) |
+| `NEXT_PUBLIC_MAPTILER_KEY` | MapTiler Cloud. Restrict it to your site under "Allowed HTTP origins". |
+| `NEXT_PUBLIC_LIVEKIT_URL` | LiveKit Cloud project URL (`wss://…livekit.cloud`) |
+| `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` | LiveKit Cloud (keep the secret in Vercel only) |
+| `OPENAI_API_KEY` | platform.openai.com (server-side only, never commit it) |
 
-Old section names (reels, stories, snaps, photos, globe, places, music, games, vault) still resolve to the right tab via `ALIAS` in `App.jsx`.
+## 3. Deploy
+Push this folder to GitHub, import the repo in Vercel (framework: Next.js), add the variables above, deploy.
+Run locally with `npm install && npm run dev` (copy `.env.example` to `.env.local` first).
+
+## Notes & limits
+- Per-couple media limit is 500 MB (change the number in `couple_quota_bytes()` in the schema). Stories and snaps are removed automatically after 24 hours.
+- Tracking, location sharing and notification alerts work while the app is open in the browser; browsers pause them when the page is closed or the screen is locked.
+- Not included: Cinema / Watch Together, background push notifications.
