@@ -10,7 +10,9 @@ import { Hangout, parseInvite } from "./Hangout";
 import { cachedLevel, refreshLevel, currentTitle, activeRing, ringStyle } from "./rewards";
 import { Calendar, Money } from "./More";
 import { Settings, LockScreen, applyPrefs, getPref, setPref } from "./SettingsHub";
-import { useNotifs, NotificationCenter, ActivityHistory } from "./Inbox";
+import { useNotifs, NotificationCenter, ActivityHistory, MiniFeed, ago } from "./Inbox";
+import { Decide, Lists, Gifts, PinnedTiles } from "./Everyday";
+import { registerSW } from "./Push";
 import { Period, setupVault, PairByPhone, CompleteProfile } from "./Extras";
 import { LiveMap, useShare, LocationPrompt } from "./LiveMap";
 import { FutureLetters, Journey } from "./Premium";
@@ -50,7 +52,7 @@ function useCount(n) {
 const MAIN = ["home", "chat", "call", "ai", "menu"];
 const SECTIONS = [
   ["Us", [["level","Level","🏆"],["activity","Activity","🕘"],["journey","Our journey","🗺"],["letters","Future letters","⏳"],["daily","Daily Q","❓"],["notes","Love notes","💌"],["fights","Talk it out","🕊"]]],
-  ["Plans & memories", [["memories","Memories","📖"],["calendar","Calendar","📅"],["bucket","Bucket list","🌟"],["routine","Routine","✅"],["surprises","Surprises","🎁"],["money","Money","💰"],["map","Live map","📍"]]],
+  ["Plans & memories", [["memories","Memories","📖"],["calendar","Calendar","📅"],["bucket","Bucket list","🌟"],["lists","Lists","🛒"],["decide","Decide","🎡"],["gifts","Wishlist & gifts","🎁"],["routine","Routine","✅"],["surprises","Surprises","🎁"],["money","Money","💰"],["map","Live map","📍"]]],
   ["Together", [["moments","Moments","📸"],["hangout","Date / Hangout","🎮"],["study","Study","📚"]]],
   ["My space", [["myspace","My space","🧘"],["period","Period","🌸"],["search","Search","🔎"],["settings","Settings","⚙️"]]],
 ];
@@ -128,6 +130,14 @@ export default function App() {
   const { peer, setTyping } = usePresence(me, tab);
   const nf = useNotifs(me, partner);
   const [bell, setBell] = useState(false);
+  useEffect(() => { registerSW(); }, []);
+  useEffect(() => {
+    if (!me?.id) return;
+    const ping = () => supabase.from("profiles").update({ last_seen: new Date().toISOString(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone }).eq("id", me.id).then(() => {});
+    ping(); const t = setInterval(ping, 60000); const v = () => { if (!document.hidden) ping(); };
+    document.addEventListener("visibilitychange", v);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", v); };
+  }, [me?.id]);
   const startCall = (mode) => { setCallReq({ mode, ring: true, n: Date.now() }); setTab("call"); };
 
   if (locked) return <LockScreen onUnlock={() => setLocked(false)} />;
@@ -149,7 +159,8 @@ export default function App() {
           <div key={t}><h3>{t}</h3>{items.map(([k, l, e]) => <button key={k} className={"sidebtn" + (tab === k ? " on" : "")} title={l} onClick={() => { nav(k); if (window.innerWidth < 900) setNavOpen(false); }}><span className="si">{e}</span><span className="sl">{l}</span></button>)}</div>
         ))}
       </aside>
-      <div className="top"><div className="brand"><button className="ghost menubtn" onClick={() => setNavOpen(!navOpen)} aria-label="Menu">☰</button><div className="logo">♥</div>Evertwo</div><div className="row"><button className="ghost" title="Light / dark" onClick={() => setPref("theme", document.documentElement.dataset.theme === "light" ? "dark" : "light")}>🌓</button>
+      <div className="top"><div className="brand"><button className="ghost menubtn" onClick={() => setNavOpen(!navOpen)} aria-label="Menu">☰</button><div className="logo">♥</div>Evertwo</div><div className="row"><button className="ghost" title="Search" onClick={() => nav("search")}>🔎</button>
+        <button className="ghost" title="Light / dark" onClick={() => setPref("theme", document.documentElement.dataset.theme === "light" ? "dark" : "light")}>🌓</button>
         <button className="ghost bell" title="Notifications" onClick={() => setBell(true)}>🔔{nf.unread > 0 && <b className="badge">{nf.unread > 9 ? "9+" : nf.unread}</b>}</button>
         <button className="ghost" onClick={() => nav("settings")}>⚙️</button></div></div>
       {!partner && <Invite coupleId={me.couple_id} onPaired={loadProfiles} />}
@@ -161,8 +172,11 @@ export default function App() {
       {tab === "moments" && <Moments me={me} partner={partner} start={sub("moments")} />}
       {tab === "hangout" && <Hangout me={me} partner={partner} req={hangReq || (sub("hangout") ? { panel: sub("hangout"), n: 1 } : null)} />}
       {tab === "activity" && <ActivityHistory me={me} partner={partner} />}
+      {tab === "lists" && <Lists me={me} />}
+      {tab === "decide" && <Decide me={me} partner={partner} go={nav} />}
+      {tab === "gifts" && <Gifts me={me} partner={partner} />}
       {tab === "letters" && <FutureLetters me={me} partner={partner} />}
-      {tab === "journey" && <Journey me={me} />}
+      {tab === "journey" && <Journey me={me} partner={partner} />}
       {tab === "search" && <Search />}
       {tab === "level" && <Level me={me} partner={partner} go={nav} />}
       {tab === "myspace" && <MySpace me={me} start={sub("myspace")} />}
@@ -303,11 +317,13 @@ function Invite({ coupleId, onPaired }) {
 
 const QUOTES = ["Distance means so little when someone means everything.", "Every love story is beautiful, but ours is my favourite.", "Wherever you are, my heart is with you.", "You are my today and all of my tomorrows.", "Together is my favourite place to be.", "Two hearts, one story, endless chapters.", "In a sea of people, my eyes will always search for you."];
 const TOAST = { hug: ["🤗", "A hug is waiting for you"], touch: ["💞", "Your partner is thinking of you"], miss: ["💓", "Someone misses you"], call_voice: ["📞", "Incoming voice call"], call_video: ["🎥", "Incoming video call"] };
+const STATUSES = ["💬 Free to chat", "📞 Free to call", "📚 Studying", "💼 At work", "😴 Resting", "🥺 Missing you"];
+const wxIcon = (c) => (c === 0 ? "☀️" : c <= 3 ? "⛅" : c <= 48 ? "🌫" : c <= 67 ? "🌧" : c <= 77 ? "❄️" : c <= 82 ? "🌦" : "⛈");
 function Home({ me, partner, setTab, peer }) {
   const [moods, setMoods] = useState({});
   const [ann, setAnn] = useState(null);
   const [events, setEvents] = useState([]);
-  const [hugs, setHugs] = useState(0);
+  const [cnt, setCnt] = useState({ hug: 0, touch: 0, miss: 0 }), [pp, setPp] = useState(partner), [loc, setLoc] = useState(null), [wx, setWx] = useState(null), [myStatus, setMyStatus] = useState(me.status || "");
   const [sent, setSent] = useState("");
   const [burst, setBurst] = useState(null);
   const [store, setStore] = useState(null), [lv, setLv] = useState(() => cachedLevel());
@@ -315,19 +331,32 @@ function Home({ me, partner, setTab, peer }) {
   useEffect(() => {
     supabase.from("couples").select("anniversary").eq("id", me.couple_id).single().then(({ data }) => setAnn(data?.anniversary || ""));
     supabase.from("events").select("*").gte("starts_on", new Date().toLocaleDateString("en-CA")).order("starts_on").limit(3).then(({ data }) => setEvents(data || []));
-    supabase.from("signals").select("id", { count: "exact", head: true }).eq("kind", "hug").then((r) => setHugs(r.count || 0));
+    supabase.from("signals").select("kind").in("kind", ["hug", "touch", "miss"]).limit(5000).then(({ data }) => { const c = { hug: 0, touch: 0, miss: 0 }; (data || []).forEach((x) => c[x.kind]++); setCnt(c); });
     supabase.rpc("my_storage_summary").then(({ data }) => setStore(data));
     const load = () => supabase.from("moods").select("*").then(({ data }) => setMoods(Object.fromEntries((data || []).map((m) => [m.user_id, m.mood]))));
     load();
     const ch = supabase.channel("moods").on("postgres_changes", { event: "*", schema: "public", table: "moods" }, load).subscribe();
     return () => supabase.removeChannel(ch);
   }, [me.couple_id]);
+  useEffect(() => {
+    if (!partner) return;
+    const load = async () => {
+      const [{ data: p }, { data: l }] = await Promise.all([supabase.from("profiles").select("name,status,status_at,last_seen,tz").eq("id", partner.id).single(), supabase.from("locations").select("lat,lng").eq("user_id", partner.id).maybeSingle()]);
+      if (p) setPp(p); setLoc(l || null);
+    };
+    load(); const t = setInterval(load, 30000); return () => clearInterval(t);
+  }, [partner?.id]);
+  useEffect(() => {
+    if (!loc) return setWx(null);
+    fetch(`https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lng}&current_weather=true`).then((r) => r.json()).then((j) => j.current_weather && setWx(j.current_weather)).catch(() => {});
+  }, [loc ? Math.round(loc.lat * 10) : null, loc ? Math.round(loc.lng * 10) : null]);
+  async function setStatus(st) { setMyStatus(st); await supabase.from("profiles").update({ status: st || null, status_at: new Date().toISOString() }).eq("id", me.id); }
   async function saveAnn(v) { setAnn(v); await supabase.from("couples").update({ anniversary: v || null }).eq("id", me.couple_id); }
   async function setMood(mood) { await supabase.from("moods").upsert({ user_id: me.id, couple_id: me.couple_id, mood, updated_at: new Date().toISOString() }); }
   async function send(kind) {
     const { error } = await supabase.from("signals").insert({ couple_id: me.couple_id, sender_id: me.id, kind });
     setSent(error ? error.message : "Sent ❤️"); if (!error) { setBurst(kind === "hug" ? "🤗" : kind === "touch" ? "❤️" : "🥺"); setTimeout(() => setBurst(null), 1200); } setTimeout(() => setSent(""), 2000);
-    if (!error && kind === "hug") setHugs((h) => h + 1);
+    if (!error) setCnt((c) => ({ ...c, [kind]: c[kind] + 1 }));
   }
   const days = ann ? Math.floor((Date.now() - new Date(ann + "T00:00:00").getTime()) / 864e5) : null;
   let next = null;
@@ -348,7 +377,8 @@ function Home({ me, partner, setTab, peer }) {
           <div><div className="avatar b" style={ringStyle(activeRing(lv?.lvl || 1), true)}>{ini(partner?.name)}</div><div className="muted">{partner?.name || "Partner"}</div><div style={{ fontSize: 24 }}>{(partner && moods[partner.id]) || "·"}</div></div>
         </div>
         {lv && <span className="pill" style={{ marginRight: 6, cursor: "pointer" }} onClick={() => setTab("level")}>⭐ Level {lv.lvl} · {currentTitle(lv.lvl)[1]}</span>}
-        <span className="pill">{peer ? `● Online · ${(META[peer.tab] || [])[1] || "in the app"}` : partner ? "○ Offline" : "○ Waiting for partner"}</span>
+        <span className="pill">{peer ? `● Online · ${(META[peer.tab] || [])[1] || "in the app"}` : partner ? (pp?.last_seen ? `○ Last active ${ago(pp.last_seen)}` : "○ Offline") : "○ Waiting for partner"}</span>
+        {partner && (() => { const myTz = Intl.DateTimeFormat().resolvedOptions().timeZone, bits = [pp?.status && (Date.now() - new Date(pp.status_at || 0) < 864e5) ? pp.status : null, pp?.tz && pp.tz !== myTz ? `🕒 ${new Intl.DateTimeFormat([], { timeZone: pp.tz, hour: "numeric", minute: "2-digit" }).format(new Date())} their time` : null, wx ? `${wxIcon(wx.weathercode)} ${Math.round(wx.temperature)}°C there` : null].filter(Boolean); return bits.length ? <p className="muted" style={{ marginTop: 8 }}>{bits.join(" · ")}</p> : null; })()}
         <p className="muted" style={{ marginTop: 14 }}>{greet}, {me.name} 👋</p>
         <h1 className="display" style={{ fontSize: 30 }}>Love grows stronger with every <em>heartbeat</em>.</h1>
         <div className="quote">{quote}</div>
@@ -361,8 +391,11 @@ function Home({ me, partner, setTab, peer }) {
           <button disabled={!partner} onClick={() => send("touch")}><span>❤️</span>Touch</button>
           <button disabled={!partner} onClick={() => send("miss")}><span>🥺</span>Miss you</button>
         </div>
-        <p className="muted">{sent || `Total hugs shared: ${hugs}`}</p>
+        <p className="muted">{sent || `🤗 ${cnt.hug} · ❤️ ${cnt.touch} · 🥺 ${cnt.miss} shared so far`}</p>
       </div>
+      <div className="card"><p className="muted">What are you up to?</p><div className="row" style={{ flexWrap: "wrap" }}>{STATUSES.map((st) => <button key={st} className={myStatus === st ? "" : "ghost"} style={{ padding: "7px 12px" }} onClick={() => setStatus(myStatus === st ? "" : st)}>{st}</button>)}</div></div>
+      <PinnedTiles go={setTab} />
+      <MiniFeed me={me} partner={partner} onMore={() => setTab("activity")} />
       <div className="card"><p className="muted">How are you feeling?</p><div className="moods row">{MOODS.map((m) => <button key={m} onClick={() => setMood(m)}>{m}</button>)}</div></div>
       <div className="card">
         <div className="row" style={{ justifyContent: "space-between" }}><h2>Countdown ⏳</h2><button className="ghost" onClick={() => setTab("calendar")}>Calendar ›</button></div>
@@ -419,6 +452,8 @@ function Daily({ me, partner }) {
   useEffect(() => { load(); }, []);
   const mine = rows.find((r) => r.user_id === me.id);
   const theirs = rows.find((r) => r.user_id !== me.id);
+  const [pd, setPd] = useState(false);
+  useEffect(() => { supabase.rpc("partner_answered", { d: day }).then(({ data }) => setPd(!!data)); }, [!!mine]);
   async function submit(e) {
     e.preventDefault(); if (!text.trim()) return;
     await supabase.from("answers").insert({ couple_id: me.couple_id, user_id: me.id, qdate: day, question: q, answer: text.trim() });
@@ -427,6 +462,7 @@ function Daily({ me, partner }) {
   return (
     <>
       <div className="card"><p className="muted">Today’s question</p><h2>{q}</h2></div>
+      {!mine && <div className="card" style={{ textAlign: "center" }}>{pd ? <>🔒 <b>{partner?.name || "Your partner"}</b> has answered — answer below to reveal their reply!</> : <>{partner?.name || "Your partner"} hasn’t answered yet.</>}</div>}
       {!mine ? (
         <form className="card" onSubmit={submit}>
           <textarea placeholder="Your answer (your partner sees it after you answer)" value={text} onChange={(e) => setText(e.target.value)} />
@@ -583,9 +619,9 @@ function TwinAI() {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  async function send(e) {
-    e.preventDefault();
-    const content = text.trim(); if (!content || busy) return;
+  async function send(e, preset) {
+    e?.preventDefault();
+    const content = (preset || text).trim(); if (!content || busy) return;
     const next = [...msgs, { role: "user", content }];
     setMsgs(next); setText(""); setBusy(true); setErr("");
     try {
@@ -606,6 +642,7 @@ function TwinAI() {
       <div>{msgs.map((m, i) => <div key={i} className={"bub" + (m.role === "user" ? " me" : "")} style={{ whiteSpace: "pre-wrap" }}>{m.content}</div>)}
         {busy && <div className="bub muted">Twin AI is thinking…</div>}</div>
       {err && <p className="err">{err}</p>}
+      <div className="row" style={{ flexWrap: "wrap", margin: "8px 0" }}>{["Date night ideas 💕", "Help us talk through something", "Anniversary gift ideas 🎁", "A sweet message for my partner", "Surprise ideas 🎉"].map((c) => <button key={c} className="ghost" style={{ padding: "7px 12px", fontSize: 13 }} disabled={busy} onClick={() => send(null, c)}>{c}</button>)}</div>
       <form className="row" onSubmit={send}><input placeholder="Ask Twin AI…" value={text} onChange={(e) => setText(e.target.value)} /><button disabled={busy}>Send</button></form>
     </>
   );

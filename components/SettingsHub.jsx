@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { PairByPhone } from "./Extras";
+import { usePush } from "./Push";
 
 export const getPref = (k, d) => { try { const v = JSON.parse(localStorage.getItem("ev_" + k)); return v ?? d; } catch { return d; } };
 export const setPref = (k, v) => { try { localStorage.setItem("ev_" + k, JSON.stringify(v)); } catch {} applyPrefs(); };
@@ -125,12 +126,16 @@ function StorageManager({ me, exportData }) {
       {msg && <p className="muted">{msg}</p>}
       <h3>Text data (not counted in your limit)</h3>
       <div className="card">{Object.entries(sum.text).map(([k, v]) => <p key={k} className="row" style={{ justifyContent: "space-between" }}><span>{k}</span><b>{fmt(v)}</b></p>)}</div>
-      <div className="card"><h2>Backup</h2><p className="muted">Download your text data (chat, memories, notes, plans, money, journal) as a file.</p><button onClick={exportData}>Download my data</button></div>
+      <div className="card"><h2>Backup</h2><p className="muted">Download your text data (chat, memories, notes, plans, money, journal) as a file.</p><div className="row" style={{ flexWrap: "wrap" }}>
+        <button onClick={() => exportData("chat")}>💬 Chat history (.txt)</button><button onClick={() => exportData("memories")}>📖 Memories</button>
+        <button onClick={() => exportData("notes")}>💌 Love notes</button><button onClick={() => exportData("letters")}>⏳ Future letters</button><button className="ghost" onClick={() => exportData("all")}>📦 Everything (.json)</button></div>
+      <p className="muted">Photos, reels and voice files aren’t included here — save them from their own screens.</p></div>
     </>
   );
 }
 
 function Sub({ k, back, me, partner, onChange, email, couple, re }) {
+  const push = usePush(me);
   const [msg, setMsg] = useState(""), [name, setName] = useState(me.name), [phone, setPhone] = useState(me.phone || ""), [pw, setPw] = useState(""), [pin, setPin] = useState(""), [ann, setAnn] = useState(couple?.anniversary || ""), [faq, setFaq] = useState(null), [stats, setStats] = useState(null);
   const titles = { profile: "Profile", partner: "Partner Connection", notif: "Notifications", look: "Appearance", chat: "Chat & Media", ai: "Twin AI", privacy: "Privacy & Security", storage: "Storage & Data", help: "Customer Care & Help", info: "App Info" };
   useEffect(() => {
@@ -138,10 +143,20 @@ function Sub({ k, back, me, partner, onChange, email, couple, re }) {
     const T = ["messages", "photos", "memories", "love_notes", "reels", "stories", "events", "expenses", "songs", "journal"];
     Promise.all(T.map((t) => supabase.from(t).select("id", { count: "exact", head: true }).then((r) => [t, r.count || 0]))).then((a) => setStats(a));
   }, [k]);
-  async function exportData() {
-    const out = {};
-    for (const t of ["messages", "memories", "love_notes", "bucket_items", "events", "expenses", "journal", "wish_places", "answers"]) { const { data } = await supabase.from(t).select("*"); out[t] = data || []; }
-    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: "application/json" })); a.download = "evertwo-data.json"; a.click();
+  async function exportData(kind = "all") {
+    const get = async (t) => (await supabase.from(t).select("*").order("created_at")).data || [];
+    const names = { [me.id]: me.name, ...(partner ? { [partner.id]: partner.name } : {}) };
+    const save = (blob, file) => { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = file; a.click(); };
+    const stamp = new Date().toLocaleDateString("en-CA");
+    if (kind === "chat") {
+      const rows = await get("messages");
+      const txt = rows.filter((m) => !(m.deleted_for || []).includes(me.id)).map((m) => `[${new Date(m.created_at).toLocaleString()}] ${names[m.sender_id] || "?"}: ${m.deleted_at ? "(deleted)" : m.image_path ? "📷 photo" : m.audio_path ? "🎤 voice message" : m.body}`).join("\n");
+      return save(new Blob([txt], { type: "text/plain" }), `evertwo-chat-${stamp}.txt`);
+    }
+    const map = { memories: ["memories"], notes: ["love_notes"], letters: ["future_letters"] };
+    const tables = kind === "all" ? ["messages", "memories", "love_notes", "future_letters", "bucket_items", "events", "expenses", "journal", "wish_places", "answers", "lists", "list_items", "places", "gifts"] : map[kind];
+    const out = {}; for (const t of tables) out[t] = await get(t);
+    save(new Blob([JSON.stringify(out, null, 2)], { type: "application/json" }), `evertwo-${kind}-${stamp}.json`);
   }
   async function leave() { if (!window.confirm("Leave this couple? You will lose access to everything shared here.")) return; const { error } = await supabase.rpc("leave_couple"); error ? setMsg(error.message) : onChange(); }
   const ok = (e) => setMsg(e ? e.message : "Saved ✓");
@@ -162,7 +177,14 @@ function Sub({ k, back, me, partner, onChange, email, couple, re }) {
       {k === "notif" && <div className="card">
         <Toggle label="Alerts for hugs, messages and snaps" hint="Shown while Evertwo is open in a browser tab" on={getPref("notif", false)} onChange={async (v) => { if (v && "Notification" in window && Notification.permission !== "granted") await Notification.requestPermission(); setPref("notif", v); re(); setMsg("Notification permission: " + (typeof Notification !== "undefined" ? Notification.permission : "unsupported")); }} />
         <p className="muted">Quiet hours (no alerts)</p><div className="row"><input type="time" value={getPref("qs", "22:00")} onChange={(e) => { setPref("qs", e.target.value); re(); }} /><input type="time" value={getPref("qe", "07:00")} onChange={(e) => { setPref("qe", e.target.value); re(); }} /></div>
-        <p className="muted">Background push (when the app is closed) is not set up yet.</p></div>}
+        <hr style={{ borderColor: "var(--line)", margin: "16px 0" }} />
+        <h2>Push notifications</h2>
+        {!push.supported ? <p className="muted">This browser doesn’t support push notifications{push.ios ? " — on iPhone, first add Evertwo to your Home Screen (Share → Add to Home Screen) and open it from there." : "."}</p> : <>
+          <p className="muted">Get “miss you” taps, love notes, unlocked future letters and Daily Q replies even when Evertwo is closed.</p>
+          {push.subscribed ? <button className="ghost" onClick={push.unsubscribe}>🔕 Turn off push on this device</button> : <button onClick={push.subscribe}>🔔 Turn on push on this device</button>}
+          {!push.hasKey && <p className="muted">Push isn’t configured on the server yet (needs a VAPID key).</p>}{push.err && <p className="err">{push.err}</p>}</>}
+        <h2 style={{ marginTop: 16 }}>Install the app</h2>
+        {push.installed ? <p className="muted">✓ Evertwo is installed on this device.</p> : push.canInstall ? <button onClick={push.install}>📲 Install Evertwo</button> : <p className="muted">{push.ios ? "On iPhone: tap Share → Add to Home Screen." : "Use your browser menu → “Install app” or “Add to Home screen”."}</p>}</div>}
       {k === "look" && <div className="card"><p className="muted">Theme</p><div className="row" style={{ marginBottom: 12 }}>{[["dark", "🌙 Dark"], ["light", "☀️ Light"], ["auto", "🌓 Auto"]].map(([v, l]) => <button key={v} className={getPref("theme", "dark") === v ? "" : "ghost"} onClick={() => { setPref("theme", v); re(); }}>{l}</button>)}</div><p className="muted">Accent colour</p>
         <div className="row" style={{ flexWrap: "wrap" }}>{ACCENTS.map(([a, b, n]) => <button key={n} className="ghost" style={{ borderColor: getPref("accent", ["#D81B8F"])[0] === a ? "#fff" : undefined }} onClick={() => { setPref("accent", [a, b]); re(); }}><span style={{ display: "inline-block", width: 14, height: 14, borderRadius: 7, background: a, marginRight: 6, verticalAlign: "middle" }} />{n}</button>)}</div>
         <p className="muted" style={{ marginTop: 14 }}>Text size ({getPref("fs", 16)}px)</p><input type="range" min="14" max="20" value={getPref("fs", 16)} onChange={(e) => { setPref("fs", +e.target.value); re(); }} />

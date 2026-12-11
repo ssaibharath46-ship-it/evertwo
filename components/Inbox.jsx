@@ -62,3 +62,14 @@ export function ActivityHistory({ me, partner }) {
     </>
   );
 }
+
+export function MiniFeed({ me, partner, onMore }) {
+  const [rows, setRows] = useState([]);
+  const load = () => supabase.from("activities").select("*").order("created_at", { ascending: false }).limit(4).then(({ data }) => setRows(data || []));
+  useEffect(() => { load(); const ch = supabase.channel("homefeed").on("postgres_changes", { event: "INSERT", schema: "public", table: "activities" }, load).subscribe(); return () => supabase.removeChannel(ch); }, []);
+  if (!rows.length) return null;
+  return (
+    <div className="card"><div className="row" style={{ justifyContent: "space-between" }}><h2 style={{ margin: 0 }}>Recent</h2><button className="ghost" style={{ padding: "6px 14px" }} onClick={onMore}>All ›</button></div>
+      {rows.map((r) => <p key={r.id}>{ICON[r.kind] || "•"} {text(r, r.actor_id === me.id ? "You" : partner?.name || "Your partner")} <span className="muted">· {ago(r.created_at)}</span></p>)}</div>
+  );
+}

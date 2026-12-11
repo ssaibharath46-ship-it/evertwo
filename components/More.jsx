@@ -7,11 +7,11 @@ const daysTo = (d) => Math.round((new Date(d + "T00:00:00") - new Date(todayStr(
 
 /* ---------- Calendar + Meet planner ---------- */
 export function Calendar({ me }) {
-  const [list, setList] = useState([]);
+  const [list, setList] = useState([]), [rev, setRev] = useState([]);
   const [f, setF] = useState({ title: "", kind: "event", starts_on: todayStr(), starts_at: "", place: "", notes: "" });
   const [err, setErr] = useState("");
   const load = () => supabase.from("events").select("*").order("starts_on").order("starts_at").then(({ data }) => setList(data || []));
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); supabase.rpc("upcoming_reveals").then(({ data }) => setRev((data || []).sort((a, b) => new Date(a.at) - new Date(b.at)))); }, []);
   async function add(e) {
     e.preventDefault(); setErr("");
     const { error } = await supabase.from("events").insert({ ...f, starts_at: f.starts_at || null, place: f.place || null, notes: f.notes || null, couple_id: me.couple_id, created_by: me.id });
@@ -41,7 +41,8 @@ export function Calendar({ me }) {
         <textarea placeholder="Notes (optional)" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />
         {err && <p className="err">{err}</p>}<button>Add</button>
       </form>
-      <h2>Upcoming</h2>{up.length ? up.map(row) : <p className="muted">Nothing planned yet.</p>}
+      <h2>Upcoming</h2>
+      {rev.map((r, i) => <div className="card row" key={"rv" + i}><span style={{ fontSize: 26 }}>{r.kind === "surprise" ? "🎁" : "⏳"}</span><span style={{ flex: 1 }}><b>{r.mine ? (r.kind === "surprise" ? "Your surprise reveals" : "Your letter unlocks") : (r.kind === "surprise" ? "Surprise waiting…" : "A letter is waiting for you…")}</b><br /><span className="muted">{new Date(r.at).toLocaleDateString()} · in {Math.max(0, Math.ceil((new Date(r.at) - new Date()) / 864e5))} days</span></span></div>)}{up.length ? up.map(row) : <p className="muted">Nothing planned yet.</p>}
       {past.length > 0 && <><h2>Past</h2>{past.slice(0, 10).map(row)}</>}
     </>
   );
@@ -67,16 +68,26 @@ export function Money({ me, partner }) {
   const balance = list.reduce((b, x) => {
     const a = Number(x.amount), mine = x.paid_by === me.id;
     if (x.category === "settle") return b + (mine ? a : -a);
+    if (x.category === "settle_in") return b + (mine ? -a : a);
     return b + (mine ? a / 2 : -a / 2);
   }, 0);
   const month = todayStr().slice(0, 7);
-  const spent = list.filter((x) => x.category !== "settle" && x.spent_on.startsWith(month)).reduce((s, x) => s + Number(x.amount), 0);
+  async function settleUp() {
+    if (Math.abs(balance) < 0.005) return;
+    const amount = Math.abs(balance).toFixed(2), other0 = partner?.name || "your partner";
+    if (!window.confirm(balance > 0 ? `Mark ${other0}’s ${amount} as paid back to you?` : `Record that you paid ${other0} ${amount}?`)) return;
+    const row = balance > 0 ? { title: "Settled up (received)", category: "settle_in", amount } : { title: "Settle up", category: "settle", amount };
+    const { error } = await supabase.from("expenses").insert({ ...row, couple_id: me.couple_id, paid_by: me.id });
+    if (error) setErr(error.message); else load();
+  }
+  const spent = list.filter((x) => !String(x.category).startsWith("settle") && x.spent_on.startsWith(month)).reduce((s, x) => s + Number(x.amount), 0);
   const other = partner?.name || "Partner";
   return (
     <>
       <div className="card">
         <h2>Shared money</h2>
         <p>{Math.abs(balance) < 0.005 ? "You’re all square ✨" : balance > 0 ? `${other} owes you ${balance.toFixed(2)}` : `You owe ${other} ${(-balance).toFixed(2)}`}</p>
+        {Math.abs(balance) >= 0.005 && <button onClick={settleUp}>✓ Settle up ({Math.abs(balance).toFixed(2)})</button>}
         <p className="muted">Spent together this month: {spent.toFixed(2)} (split 50/50)</p>
       </div>
       <form className="card" onSubmit={(e) => add(e, false)}>

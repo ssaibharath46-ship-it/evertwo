@@ -421,9 +421,63 @@ create policy "move own photo" on photos for update to authenticated using (uplo
 alter table now_playing add column playing boolean not null default true, add column position real not null default 0;
 alter publication supabase_realtime add table notifications, activities;
 
+-- ---------- 19b. gifts, shared lists, status/last-seen, memory place tag, reveal helpers, push ----------
+create table gifts (id bigint generated always as identity primary key, couple_id uuid not null references couples(id) on delete cascade, author_id uuid not null default auth.uid() references profiles(id), kind text not null check (kind in ('want','idea')), title text not null, url text, notes text, price text, created_at timestamptz default now());
+create index on gifts(couple_id, kind);
+alter table gifts enable row level security;
+create policy "wishes or own ideas" on gifts for select to authenticated using (couple_id = my_couple() and (kind = 'want' or author_id = auth.uid()));
+create policy "add own" on gifts for insert to authenticated with check (couple_id = my_couple() and author_id = auth.uid());
+create policy "edit own" on gifts for update to authenticated using (author_id = auth.uid());
+create policy "delete own" on gifts for delete to authenticated using (author_id = auth.uid());
+-- a claim is visible ONLY to the person who made it, so the gift's owner is never spoiled
+create table gift_claims (gift_id bigint primary key references gifts(id) on delete cascade, claimer_id uuid not null default auth.uid() references profiles(id) on delete cascade, couple_id uuid not null references couples(id) on delete cascade, created_at timestamptz default now());
+alter table gift_claims enable row level security;
+create policy "only claimer sees" on gift_claims for select to authenticated using (claimer_id = auth.uid());
+create policy "claim partner's wish" on gift_claims for insert to authenticated with check (claimer_id = auth.uid() and couple_id = my_couple() and exists (select 1 from gifts g where g.id = gift_id and g.kind = 'want' and g.author_id <> auth.uid()));
+create policy "unclaim" on gift_claims for delete to authenticated using (claimer_id = auth.uid());
+create table lists (id bigint generated always as identity primary key, couple_id uuid not null references couples(id) on delete cascade, name text not null check (length(name) between 1 and 60), icon text not null default '📝', created_by uuid not null default auth.uid() references profiles(id), created_at timestamptz default now());
+create table list_items (id bigint generated always as identity primary key, list_id bigint not null references lists(id) on delete cascade, couple_id uuid not null references couples(id) on delete cascade, text text not null check (length(text) between 1 and 200), done boolean not null default false, added_by uuid not null default auth.uid() references profiles(id), created_at timestamptz default now());
+create index on lists(couple_id); create index on list_items(list_id);
+alter table lists enable row level security; alter table list_items enable row level security;
+create policy "couple all" on lists for all to authenticated using (couple_id = my_couple()) with check (couple_id = my_couple());
+create policy "couple all" on list_items for all to authenticated using (couple_id = my_couple()) with check (couple_id = my_couple());
+alter publication supabase_realtime add table list_items;
+alter table profiles add column status text, add column status_at timestamptz, add column last_seen timestamptz, add column tz text;
+grant update (status, status_at, last_seen, tz) on profiles to authenticated;
+alter table memories add column place_name text, add column lat double precision, add column lng double precision;
+create function partner_answered(d date) returns boolean language sql stable security definer set search_path = public as $$ select exists (select 1 from answers a where a.couple_id = my_couple() and a.user_id <> auth.uid() and a.qdate = d) $$;
+create function upcoming_reveals() returns table(at timestamptz, kind text, mine boolean) language sql stable security definer set search_path = public as $$
+  select reveal_on::timestamptz, 'surprise'::text, (created_by = auth.uid()) from surprises where couple_id = my_couple() and reveal_on >= current_date
+  union all select unlock_at, 'letter'::text, (author_id = auth.uid()) from future_letters where couple_id = my_couple() and unlock_at > now() $$;
+revoke execute on function partner_answered(date), upcoming_reveals() from public, anon; grant execute on function partner_answered(date), upcoming_reveals() to authenticated;
+alter table future_letters add column notified boolean not null default false;
+create function deliver_unlocked_letters() returns void language plpgsql security definer set search_path = public as $$ declare l record; r record; begin
+  for l in select id, couple_id, author_id from future_letters where not notified and unlock_at <= now() loop
+    for r in select id from profiles where couple_id = l.couple_id and id <> l.author_id loop
+      insert into notifications(couple_id, user_id, actor_id, kind, verb) values (l.couple_id, r.id, l.author_id, 'letter', 'has a letter for you — it just unlocked ⏳');
+    end loop;
+    update future_letters set notified = true where id = l.id;
+  end loop; end $$;
+revoke execute on function deliver_unlocked_letters() from public, anon, authenticated;
+create table push_subscriptions (id bigint generated always as identity primary key, user_id uuid not null default auth.uid() references profiles(id) on delete cascade, endpoint text not null unique, p256dh text not null, auth text not null, created_at timestamptz default now());
+create index on push_subscriptions(user_id);
+alter table push_subscriptions enable row level security;
+create policy "own" on push_subscriptions for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+-- replace <PROJECT_REF> and <ANON_KEY> below (same values as in section 20)
+create function notify_push() returns trigger language plpgsql security definer set search_path = public as $$ begin
+  perform net.http_post(url := 'https://<PROJECT_REF>.supabase.co/functions/v1/send-push',
+    headers := jsonb_build_object('Content-Type','application/json','Authorization','Bearer <ANON_KEY>'),
+    body := jsonb_build_object('user_id', NEW.user_id, 'actor_id', NEW.actor_id, 'kind', NEW.kind, 'verb', NEW.verb, 'title', NEW.title));
+  return null;
+exception when others then return null;   -- a push problem must never block the notification itself
+end $$;
+revoke execute on function notify_push() from public, anon, authenticated;
+create trigger push_on_notification after insert on notifications for each row execute function notify_push();
+
 -- ---------- 20. scheduled jobs (pg_cron) ----------
 -- Replace <PROJECT_REF> (e.g. fgtgqqodukvckzmvzoca) and <ANON_KEY> (Settings > API > anon public key) before running this block.
 select cron.schedule('evertwo-deliver-notes', '* * * * *', 'select public.deliver_scheduled_notes()');
+select cron.schedule('evertwo-unlock-letters', '* * * * *', 'select public.deliver_unlocked_letters()');
 select cron.schedule('evertwo-history-cleanup', '0 3 * * *', $$ delete from public.location_history where created_at < now() - interval '30 days' $$);
 select cron.schedule('evertwo-activity-cleanup', '30 3 * * *', $$ delete from public.notifications where created_at < now() - interval '90 days'; delete from public.activities where created_at < now() - interval '90 days'; $$);
 select cron.schedule('evertwo-expire-cleanup', '*/15 * * * *', $job$
@@ -431,8 +485,11 @@ select cron.schedule('evertwo-expire-cleanup', '*/15 * * * *', $job$
     headers := jsonb_build_object('Content-Type','application/json','Authorization','Bearer <ANON_KEY>'), body := '{}'::jsonb); $job$);
 
 -- ---------- notes ----------
--- 1) Deploy the edge function:   supabase functions deploy cleanup-expired     (source: supabase/functions/cleanup-expired/index.ts)
---    It deletes expired story/snap FILES from storage; the 15-minute job above calls it.
+-- 1) Deploy the edge functions:  supabase functions deploy cleanup-expired   and   supabase functions deploy send-push
+--    cleanup-expired deletes expired story/snap FILES (called every 15 min by the job above).
+--    send-push delivers Web Push notifications. It needs three secrets (Supabase > Edge Functions > Secrets):
+--      VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (e.g. mailto:you@example.com).  Create the key pair with:  npx web-push generate-vapid-keys
+--    Put the SAME public key in Vercel as NEXT_PUBLIC_VAPID_PUBLIC_KEY.
 -- 2) Auth > Providers > Email: turn OFF "Confirm email" while testing (avoids the built-in email rate limit).
 -- 3) Auth > Providers > Google (optional): enable it and add your Google OAuth client ID + secret.
 -- 4) Auth > URL Configuration: set Site URL to your Vercel address and add  https://<your-app>.vercel.app/**  as a Redirect URL.

@@ -112,6 +112,9 @@ export function Study({ me, partner }) {
     return () => clearInterval(t);
   }, [left === null]);
   const start = (e) => { e.preventDefault(); subj.current = subject; endRef.current = Date.now() + mins * 60000; setLeft(mins * 60); };
+  const dset = (id) => new Set(rows.filter((r) => r.user_id === id).map((r) => new Date(r.created_at).toLocaleDateString("en-CA")));
+  const sstreak = (id) => { const s0 = dset(id); let n = 0, d = new Date(); if (!s0.has(d.toLocaleDateString("en-CA"))) d.setDate(d.getDate() - 1); while (s0.has(d.toLocaleDateString("en-CA"))) { n++; d.setDate(d.getDate() - 1); } return n; };
+  const todayK = new Date().toLocaleDateString("en-CA"), bothToday = !!partner && dset(me.id).has(todayK) && dset(partner.id).has(todayK);
   const week = Date.now() - 7 * 864e5, sum = (id) => rows.filter((r) => r.user_id === id && new Date(r.created_at) > week).reduce((s, r) => s + r.minutes, 0);
   return (
     <>
@@ -122,6 +125,8 @@ export function Study({ me, partner }) {
           <><h2>{String(Math.floor(left / 60)).padStart(2, "0")}:{String(left % 60).padStart(2, "0")}</h2><p className="muted">{subj.current}</p>
             <button type="button" className="ghost" onClick={() => setLeft(null)}>Cancel</button></>}
         <p className="muted">This week: you {sum(me.id)} min · {partner?.name || "partner"} {partner ? sum(partner.id) : 0} min</p></form>
+      <div className="card"><p>🔥 Study streak — you {sstreak(me.id)}d · {partner?.name || "partner"} {partner ? sstreak(partner.id) : 0}d</p>
+        <p>{bothToday ? <span className="pill">✅ You both studied today</span> : <span className="muted">Study together today to keep the streak going.</span>} {[sstreak(me.id), partner ? sstreak(partner.id) : 0].some((n) => n >= 7) && <span className="pill">🏅 7-day streak</span>}</p></div>
       {rows.slice(0, 20).map((r) => <div className="card" key={r.id}><p>{r.subject} · {r.minutes} min</p><p className="muted">{r.user_id === me.id ? "You" : partner?.name} · {new Date(r.created_at).toLocaleDateString()}</p></div>)}
     </>
   );
@@ -181,9 +186,12 @@ export function Routine({ me, partner }) {
   return (
     <>
       <form className="row" onSubmit={add}><input placeholder="New daily habit (e.g. Drink water)" value={title} onChange={(e) => setTitle(e.target.value)} required /><button>Add</button></form>
+      {habits.length > 0 && partner && habits.every((h) => has(h.id, me.id, today()) && has(h.id, partner.id, today())) && <div className="card" style={{ textAlign: "center" }}>🎉 You both completed every habit today!</div>}
       {habits.map((h) => <div className="card row" key={h.id}>
         <button className={has(h.id, me.id, today()) ? "" : "ghost"} onClick={() => toggle(h)}>{has(h.id, me.id, today()) ? "✓" : "○"}</button>
-        <span style={{ flex: 1 }}>{h.title}<br /><span className="muted">🔥 You {streak(h.id, me.id)}d · {partner?.name || "Partner"} {partner ? streak(h.id, partner.id) : 0}d {partner && has(h.id, partner.id, today()) ? "· done today" : ""}</span></span>
+        <span style={{ flex: 1 }}>{h.title}<br /><span className="muted">🔥 You {streak(h.id, me.id)}d · {partner?.name || "Partner"} {partner ? streak(h.id, partner.id) : 0}d {partner && has(h.id, partner.id, today()) ? "· done today" : ""}</span><br />
+          {partner && has(h.id, me.id, today()) && has(h.id, partner.id, today()) && <span className="pill">✅ Both done today</span>}{" "}
+          {(() => { const t = Math.min(streak(h.id, me.id), partner ? streak(h.id, partner.id) : 0); return t >= 3 && <span className="pill">🏅 {t}-day streak together</span>; })()}</span>
         {h.created_by === me.id && <button className="ghost" onClick={async () => { await supabase.from("routines").delete().eq("id", h.id); loadH(); loadC(); }}>✕</button>}</div>)}
     </>
   );
