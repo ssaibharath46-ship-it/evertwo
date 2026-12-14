@@ -463,10 +463,15 @@ create table push_subscriptions (id bigint generated always as identity primary 
 create index on push_subscriptions(user_id);
 alter table push_subscriptions enable row level security;
 create policy "own" on push_subscriptions for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+-- private key/value store (RLS on, no policies, no client privileges: only the database owner and edge functions can read it)
+create table app_secrets (key text primary key, value text not null);
+alter table app_secrets enable row level security;
+revoke all on app_secrets from anon, authenticated;
+insert into app_secrets(key, value) values ('push_shared_secret', replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')) on conflict (key) do nothing;
 -- replace <PROJECT_REF> and <ANON_KEY> below (same values as in section 20)
 create function notify_push() returns trigger language plpgsql security definer set search_path = public as $$ begin
   perform net.http_post(url := 'https://<PROJECT_REF>.supabase.co/functions/v1/send-push',
-    headers := jsonb_build_object('Content-Type','application/json','Authorization','Bearer <ANON_KEY>'),
+    headers := jsonb_build_object('Content-Type','application/json','Authorization','Bearer <ANON_KEY>','x-push-secret', (select value from app_secrets where key = 'push_shared_secret')),
     body := jsonb_build_object('user_id', NEW.user_id, 'actor_id', NEW.actor_id, 'kind', NEW.kind, 'verb', NEW.verb, 'title', NEW.title));
   return null;
 exception when others then return null;   -- a push problem must never block the notification itself
@@ -487,9 +492,10 @@ select cron.schedule('evertwo-expire-cleanup', '*/15 * * * *', $job$
 -- ---------- notes ----------
 -- 1) Deploy the edge functions:  supabase functions deploy cleanup-expired   and   supabase functions deploy send-push
 --    cleanup-expired deletes expired story/snap FILES (called every 15 min by the job above).
---    send-push delivers Web Push notifications. It needs three secrets (Supabase > Edge Functions > Secrets):
---      VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (e.g. mailto:you@example.com).  Create the key pair with:  npx web-push generate-vapid-keys
---    Put the SAME public key in Vercel as NEXT_PUBLIC_VAPID_PUBLIC_KEY.
+--    send-push delivers Web Push notifications. After deploying it, generate its keys ONCE (it stores the private key in app_secrets and returns only the public key):
+--      curl -X POST https://<PROJECT_REF>.supabase.co/functions/v1/send-push -H "Authorization: Bearer <ANON_KEY>" -H "Content-Type: application/json" -d '{"action":"init"}'
+--    Put the returned publicKey in Vercel as NEXT_PUBLIC_VAPID_PUBLIC_KEY and redeploy. To use your own email as the push contact:
+--      update app_secrets set value = 'mailto:you@example.com' where key = 'vapid_subject';
 -- 2) Auth > Providers > Email: turn OFF "Confirm email" while testing (avoids the built-in email rate limit).
 -- 3) Auth > Providers > Google (optional): enable it and add your Google OAuth client ID + secret.
 -- 4) Auth > URL Configuration: set Site URL to your Vercel address and add  https://<your-app>.vercel.app/**  as a Redirect URL.
