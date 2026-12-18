@@ -42,7 +42,7 @@ function TopBar() {
   return on ? <div className="topbar"><i /></div> : null;
 }
 function Loader({ label }) {
-  return <div className="loader"><div className="logo pulse">♥</div><div className="bar"><i /></div><div className="lines"><i /><i /><i /></div><p className="muted">{label || "Loading…"}</p></div>;
+  return <div className="loader"><div className="logo pulse"><img src="/logo-mark.svg" alt="" draggable="false" /></div><div className="bar"><i /></div><div className="lines"><i /><i /><i /></div><p className="muted">{label || "Loading…"}</p></div>;
 }
 function useCount(n) {
   const [v, setV] = useState(0);
@@ -154,12 +154,12 @@ export default function App() {
       <LocationPrompt share={share} partner={partner} />
       {navOpen && <div className="sidebg" onClick={() => setNavOpen(false)} />}
       <aside className={"side" + (navOpen ? " open" : "")}>
-        <div className="brand" style={{ marginBottom: 14 }}><div className="logo">♥</div><span className="brandtxt">Evertwo</span></div>
+        <div className="brand" style={{ marginBottom: 14 }}><div className="logo"><img src="/logo-mark.svg" alt="" draggable="false" /></div><span className="brandtxt">Evertwo</span></div>
         {[["Main", [["home", "Home", "🏠"], ["chat", "Chat", "💬"], ["call", "Video call", "📞"], ["ai", "Twin AI", "🤖"]]], ...SECTIONS].map(([t, items]) => (
           <div key={t}><h3>{t}</h3>{items.map(([k, l, e]) => <button key={k} className={"sidebtn" + (tab === k ? " on" : "")} title={l} onClick={() => { nav(k); if (window.innerWidth < 900) setNavOpen(false); }}><span className="si">{e}</span><span className="sl">{l}</span></button>)}</div>
         ))}
       </aside>
-      <div className="top"><div className="brand"><button className="ghost menubtn" onClick={() => setNavOpen(!navOpen)} aria-label="Menu">☰</button><div className="logo">♥</div>Evertwo</div><div className="row"><button className="ghost" title="Search" onClick={() => nav("search")}>🔎</button>
+      <div className="top"><div className="brand"><button className="ghost menubtn" onClick={() => setNavOpen(!navOpen)} aria-label="Menu">☰</button><div className="logo"><img src="/logo-mark.svg" alt="" draggable="false" /></div>Evertwo</div><div className="row"><button className="ghost" title="Search" onClick={() => nav("search")}>🔎</button>
         <button className="ghost" title="Light / dark" onClick={() => setPref("theme", document.documentElement.dataset.theme === "light" ? "dark" : "light")}>🌓</button>
         <button className="ghost bell" title="Notifications" onClick={() => setBell(true)}>🔔{nf.unread > 0 && <b className="badge">{nf.unread > 9 ? "9+" : nf.unread}</b>}</button>
         <button className="ghost" onClick={() => nav("settings")}>⚙️</button></div></div>
@@ -246,7 +246,7 @@ function Auth() {
   return (
     <div className="wrap" style={{ paddingTop: 40 }}>
       <div style={{ textAlign: "center", marginBottom: 22 }}>
-        <div className="logo" style={{ width: 72, height: 72, borderRadius: 22, fontSize: 34, margin: "0 auto 14px" }}>♥</div>
+        <div className="logo" style={{ width: 72, height: 72, borderRadius: 22, margin: "0 auto 14px" }}><img src="/logo-mark.svg" alt="" draggable="false" /></div>
         <h1 className="display">Your love, <em>everything</em> together.</h1>
         <p className="muted">Chat, share memories, plan meet-ups, play games — one private space built just for two.</p>
       </div>

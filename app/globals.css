@@ -310,3 +310,7 @@ html[data-theme="light"] .callstage .muted,html[data-theme="light"] .callstage h
 .pulsemk{animation:ping 1.3s ease-out infinite;border-radius:50%}
 html[data-theme="light"] .hang,html[data-theme="light"] .hang.dock{background:#fff;color:var(--ink)}
 html[data-theme="light"] .invite{background:#fff;color:var(--ink)}
+
+/* logo mark inside the gradient tile */
+.logo{overflow:hidden}
+.logo img{width:66%;height:auto;display:block;filter:drop-shadow(0 2px 3px rgba(0,0,0,.25))}
